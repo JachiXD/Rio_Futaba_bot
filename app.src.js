@@ -119,6 +119,23 @@ const avatar = new Avatar(host);
 // all read this object instead of each guessing from the last line of text.
 const emotion = new Emotion();
 
+// The gap between her sentences, in milliseconds. Her mood changes the rhythm
+// of the delivery, which is the one part of the voice this page actually owns:
+// the timbre and the reference voice stay exactly as Fish returns them.
+const SPEECH_PACING = {
+  neutral: 90,
+  happy: 80,
+  affectionate: 210,
+  jealous: 150,
+  annoyed: 60,
+  embarrassed: 230,
+  surprised: 40,
+  curious: 90,
+  thinking: 320,
+  sad: 260,
+  excited: 30,
+};
+
 // Her only voice: Fish Audio, streamed from her own server. It reports the same
 // four events as the old in-page engine, so the avatar and the lip-sync are
 // unchanged. There is no local engine behind it — a line that cannot be spoken
@@ -584,6 +601,10 @@ class SpeechBridge {
         } catch (err) {
           console.warn('[voice] sentence failed', err);
         }
+        // A held breath before the next sentence, sized by how she feels. Only
+        // between real sentences, and never after a cancelled run.
+        const gap = SPEECH_PACING[emotion.active()] ?? SPEECH_PACING.neutral;
+        if (this.queue.length && !this.cancelled && gap > 0) await delay(gap);
       }
     } finally {
       this.running = false;
@@ -885,6 +906,9 @@ async function startListening() {
   voice.stop();
   bridge?.cancel();
   abortController?.abort();
+  // However the interruption arrived, her body is put back to rest before the
+  // microphone opens: no mouth left open, no lip-sync left running.
+  avatar.endSpeech();
   const started = ears.start();
   if (!started) {
     toggleType(true);
