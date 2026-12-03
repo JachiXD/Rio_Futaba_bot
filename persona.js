@@ -1084,6 +1084,8 @@ export function getJealousy() {
 }
 
 export function setJealousy(level) {
+  // Accepts the level key or its 0-based position, so the dial cannot drift out of sync.
+  if (typeof level === 'number' || /^\d+$/.test(String(level))) level = JEALOUSY_LEVELS[Number(level)];
   if (!JEALOUSY_LEVELS.includes(level)) return getJealousy();
   personality.jealousy = level;
   try {

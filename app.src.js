@@ -12,7 +12,7 @@ import { Memory } from './memory.js?v=30';
 import { buildMessages } from './brain.js?v=32';
 import { GroqBrain } from './groq-brain.js?v=31';
 import { FishVoice } from './fish-voice.js?v=30';
-import { Persona, getJealousy, setJealousy, JEALOUSY_LABELS, jealousyIndex } from './persona.js?v=7';
+import { Persona, getJealousy, setJealousy, JEALOUSY_LABELS, jealousyIndex } from './persona.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 
