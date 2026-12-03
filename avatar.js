@@ -364,6 +364,17 @@ export class Avatar {
     }
   }
 
+  /** Performance mode: the same character at fewer device pixels. */
+  setPerformance(on) {
+    this.performance = !!on;
+    try {
+      this.renderer?.setPixelRatio(on ? 1 : Math.min(devicePixelRatio, 1.5));
+    } catch (err) {
+      console.warn('[avatar] performance mode unavailable', err);
+    }
+    return this.performance;
+  }
+
   setState(next) {
     if (!STATES.includes(next) || this.state === next) return;
     this.state = next;

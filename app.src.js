@@ -237,6 +237,21 @@ function showLine(who, text) {
   lineEl.classList.add('show');
 }
 
+/* ── performance mode ── */
+
+const WANTS_PERF = new URLSearchParams(location.search).has('perf')
+  || (globalThis.matchMedia?.('(max-width: 1024px)').matches ?? false)
+  || localStorage.getItem('rio.perf.v1') === '1';
+if (WANTS_PERF) avatar.setPerformance?.(true);
+
+addEventListener('offline', () => {
+  setStatus('The connection dropped. Anything you type stays in the box until it is back.');
+});
+addEventListener('online', () => {
+  noteStatus('Connection is back.');
+  cloud.ready = false;
+});
+
 function setState(next) {
   const previous = state;
   state = next;
@@ -431,7 +446,7 @@ async function bootSequence() {
     })
     .catch((err) => {
       console.error('[avatar]', err);
-      bootErrors.push('Her model did not load. Check that riko.vrm is next to index.html.');
+      bootErrors.push('Her model did not load. Check that rio_optimized.vrm is next to index.html.');
       bootStatus('Her model did not load.');
       if (bootBarEl) bootBarEl.hidden = true;
       if (bootMsgEl) {
@@ -1246,7 +1261,13 @@ function syncPanel() {
   if (csEmotionEl) csEmotionEl.textContent = emotion.label();
   if (csBodyEl) csBodyEl.textContent = avatar.state || 'idle';
   if (csBrainEl) {
-    csBrainEl.textContent = state === 'thinking' ? 'waiting for reply' : cloud.ready ? 'online · ready' : 'connecting';
+    csBrainEl.textContent = navigator.onLine === false
+      ? 'offline'
+      : state === 'thinking'
+        ? 'waiting for reply'
+        : cloud.ready
+          ? 'online · ready'
+          : 'connecting';
   }
   if (csVoiceEl) {
     csVoiceEl.textContent = avatar.speaking ? 'speaking' : state === 'speaking' ? 'preparing' : 'silent';
