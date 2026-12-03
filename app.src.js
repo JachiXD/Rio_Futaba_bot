@@ -1131,6 +1131,14 @@ function renderFacts() {
     item.append(edit, remove);
     memList.append(item);
   }
+
+  // The count line has to follow an add, edit or delete too, not just the
+  // moment the panel was opened.
+  const countEl = $('convcount');
+  if (countEl) {
+    const where = memory.kind === 'indexeddb' ? 'IndexedDB' : 'localStorage';
+    countEl.textContent = `${memory.turns.length} messages saved on this device · ${memory.facts.length} long-term ${memory.facts.length === 1 ? 'memory' : 'memories'} · ${where}`;
+  }
 }
 
 function setPanelNote(which, text) {
