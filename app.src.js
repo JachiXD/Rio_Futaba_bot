@@ -114,6 +114,25 @@ let avatarInfo = null;
 let lastActivityAt = performance.now();
 let soundUnlocked = false;
 
+/* ── performance mode ── */
+/* Decided before the avatar exists, because the renderer reads it when it is
+   created; setting it afterwards was silently overridden. */
+const WANTS_PERF = new URLSearchParams(location.search).has('perf')
+  || (globalThis.matchMedia?.('(max-width: 1024px)').matches ?? false)
+  || localStorage.getItem('rio.perf.v1') === '1';
+globalThis.__rioWantPerf = WANTS_PERF;
+
+let offlineFlag = false;
+addEventListener('offline', () => {
+  offlineFlag = true;
+  setStatus('The connection dropped. Anything you type stays in the box until it is back.');
+});
+addEventListener('online', () => {
+  offlineFlag = false;
+  noteStatus('Connection is back.');
+  cloud.ready = false;
+});
+
 const avatar = new Avatar(host);
 // One emotional state for the whole character: face, status panel and debugger
 // all read this object instead of each guessing from the last line of text.
@@ -236,21 +255,6 @@ function showLine(who, text) {
   textEl.textContent = text;
   lineEl.classList.add('show');
 }
-
-/* ── performance mode ── */
-
-const WANTS_PERF = new URLSearchParams(location.search).has('perf')
-  || (globalThis.matchMedia?.('(max-width: 1024px)').matches ?? false)
-  || localStorage.getItem('rio.perf.v1') === '1';
-if (WANTS_PERF) avatar.setPerformance?.(true);
-
-addEventListener('offline', () => {
-  setStatus('The connection dropped. Anything you type stays in the box until it is back.');
-});
-addEventListener('online', () => {
-  noteStatus('Connection is back.');
-  cloud.ready = false;
-});
 
 function setState(next) {
   const previous = state;
@@ -1261,7 +1265,7 @@ function syncPanel() {
   if (csEmotionEl) csEmotionEl.textContent = emotion.label();
   if (csBodyEl) csBodyEl.textContent = avatar.state || 'idle';
   if (csBrainEl) {
-    csBrainEl.textContent = navigator.onLine === false
+    csBrainEl.textContent = offlineFlag || navigator.onLine === false
       ? 'offline'
       : state === 'thinking'
         ? 'waiting for reply'

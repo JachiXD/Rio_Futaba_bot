@@ -87,7 +87,7 @@ export class Avatar {
     // Transparent, so the painted shrine behind the canvas shows through; the
     // backdrop lives in index.html, not in a WebGL clear colour.
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setPixelRatio(this.performance || globalThis.__rioWantPerf ? 1 : Math.min(devicePixelRatio, 1.5));
     renderer.setSize(innerWidth, innerHeight);
     renderer.setClearColor(0x000000, 0);
     this.host.appendChild(renderer.domElement);
@@ -367,6 +367,7 @@ export class Avatar {
   /** Performance mode: the same character at fewer device pixels. */
   setPerformance(on) {
     this.performance = !!on;
+    globalThis.__rioWantPerf = this.performance;
     try {
       this.renderer?.setPixelRatio(on ? 1 : Math.min(devicePixelRatio, 1.5));
     } catch (err) {
