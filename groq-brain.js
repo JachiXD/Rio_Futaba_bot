@@ -58,19 +58,27 @@ export class GroqBrain {
     }
 
     let res;
-    try {
-      res = await fetch(`${this.endpoint}/api/reply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify({ messages, stream: true }),
-        signal,
-        cache: 'no-store',
-      });
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      this.ready = false;
-      this.reason = 'the reply server could not be reached';
-      throw new Error(this.reason);
+    // A rate-limited request is retried a bounded number of times, honouring the
+    // wait the server asks for. Permanent failures are never retried.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        res = await fetch(`${this.endpoint}/api/reply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+          body: JSON.stringify({ messages, stream: true }),
+          signal,
+          cache: 'no-store',
+        });
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        this.ready = false;
+        this.reason = 'the reply server could not be reached';
+        throw new Error(this.reason);
+      }
+      if (res.status !== 429 || attempt >= 2 || signal?.aborted) break;
+      const asked = Number(res.headers.get('Retry-After'));
+      const waitMs = Number.isFinite(asked) && asked > 0 ? asked * 1000 : 1500 * 2 ** attempt;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, 8000)));
     }
 
     if (!res.ok) {
@@ -82,7 +90,22 @@ export class GroqBrain {
       }
       if (res.status === 429) {
         const wait = res.headers.get('Retry-After') || '';
-        throw new Error(wait ? `she is being rate limited, try again in ${wait} seconds` : 'she is being rate limited right now');
+        const quota = /quota|billing|exceeded your current|daily/i.test(detail);
+        const message = quota
+          ? 'her online brain has used up its quota for now; it resets on the provider side, not in this page'
+          : wait
+            ? `her online brain is busy right now, try again in ${wait} seconds`
+            : 'her online brain is busy right now, try again in a moment';
+        const err = new Error(message);
+        err.rateLimited = true;
+        err.permanent = quota;
+        err.retryAfter = wait ? Number(wait) || null : null;
+        throw err;
+      }
+      if (res.status === 401 || res.status === 403) {
+        const err = new Error('her server could not authenticate with the brain provider; the key needs attention on the server');
+        err.permanent = true;
+        throw err;
       }
       if (res.status === 503) {
         this.ready = false;
@@ -115,6 +138,12 @@ export class GroqBrain {
             continue;
           }
           if (payload.error) throw new Error(payload.error);
+          // The server says the provider stopped on its output limit, so this is
+          // not a finished answer and the page must not treat it as one.
+          if (payload.truncated) {
+            yield { ja: '', en: '', truncated: true };
+            continue;
+          }
           if (payload.ja && payload.en) yield { ja: payload.ja, en: payload.en, mood: payload.mood };
           else if (payload.en) yield { ja: '', en: payload.en, mood: payload.mood };
         }

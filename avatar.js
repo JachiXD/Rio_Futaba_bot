@@ -483,6 +483,11 @@ export class Avatar {
     }
 
     this.mouthLevel = approach(this.mouthLevel, this.speaking ? clamp(level, 0, 1) : 0, this.speaking ? 18 : 10, d);
+    // Nothing is voiced once speech stops, so the viseme layer is closed at the
+    // source instead of being left to whatever shape the last syllable had.
+    if (!this.speaking) {
+      for (const key of Object.keys(this.mouth)) this.mouth[key] = approach(this.mouth[key] || 0, 0, 14, d);
+    }
 
     // The controller runs before the body layers, so the head follows the eyes
     // in the same frame instead of a frame late.
@@ -516,7 +521,10 @@ export class Avatar {
     // After vrm.update, because the expression manager writes its own (now
     // unused) morph weights during that call. The visemes are added only to the
     // mouth layer, so a smile or a scowl survives every spoken syllable.
-    applyFaceRig(this.faceMesh, this.face, this.mouth, this.animator.blink, this.animator.squint);
+    // The idle face gets an explicitly empty mouth layer: a mood can still open
+    // her mouth on purpose, but a leftover viseme never can.
+    const lip = this.speaking ? this.mouth : { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+    applyFaceRig(this.faceMesh, this.face, lip, this.animator.blink, this.animator.squint);
     // After vrm.update, and only after it: nothing in the model can overwrite
     // the gaze once her eyes have been aimed for this frame.
     this.#applyEyes();

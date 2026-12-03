@@ -6,11 +6,11 @@
 // Her speech is Japanese and her subtitles are English. The two travel together
 // as segments from her server, so nothing can be said without being read.
 
-import { Avatar } from './avatar.js?v=45';
+import { Avatar } from './avatar.js?v=46';
 import { Ears } from './ears.js?v=29';
 import { Memory } from './memory.js?v=30';
 import { buildMessages } from './brain.js?v=32';
-import { GroqBrain } from './groq-brain.js?v=31';
+import { GroqBrain } from './groq-brain.js?v=32';
 import { FishVoice } from './fish-voice.js?v=30';
 import { Persona, getJealousy, setJealousy, JEALOUSY_LABELS, jealousyIndex } from './persona.js?v=8';
 
@@ -739,6 +739,7 @@ async function handleUser(raw, { retry = false } = {}) {
   let full = '';
   const pairs = [];
   let spoken = 0;
+  let truncated = false;
 
   try {
     for await (const segment of streamReply(text, abort.signal)) {
@@ -753,6 +754,10 @@ async function handleUser(raw, { retry = false } = {}) {
         spoken++;
         speech.push(segment.ja);
       }
+      if (segment.truncated) {
+        truncated = true;
+        continue;
+      }
       if (segment.mood) {
         avatar.applyMood(segment.mood, 5);
         persona.seeMood(segment.mood);
@@ -764,6 +769,13 @@ async function handleUser(raw, { retry = false } = {}) {
     const subtitle = full.trim();
     if (!subtitle) throw new Error('the reply was empty');
     showLine('Rio', subtitle);
+    // A reply that stops without closing punctuation was cut off, whether the
+    // provider said so or not. Say it plainly instead of presenting half a
+    // sentence as the whole answer.
+    if (!truncated && !/[.!?…。！？~\u2019"')]$/.test(subtitle)) truncated = true;
+    if (truncated) {
+      noteStatus('Her answer was cut off before the end. Say "go on" and she will pick it up from here.');
+    }
     // Mood and gestures are read off the English, because that is the half this
     // file can understand without its own Japanese tokeniser.
     avatar.readTextEmotion(subtitle);

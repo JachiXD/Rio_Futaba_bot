@@ -433,7 +433,8 @@ async function handleReply(request, env, cors) {
     frequency_penalty: Number(env.GROQ_FREQUENCY_PENALTY) || 0.4,
     presence_penalty: Number(env.GROQ_PRESENCE_PENALTY) || 0.3,
     // Both languages travel together, so a short reply is already two lines.
-    max_tokens: Number(env.GROQ_MAX_TOKENS) || 700,
+    // 700 cut longer answers off mid-sentence; this leaves room for the pairing.
+    max_tokens: Number(env.GROQ_MAX_TOKENS) || 1200,
     stream,
   };
 
@@ -468,6 +469,7 @@ async function handleReply(request, env, cors) {
       let pending = '';
       let raw = '';
       let spoken = 0;
+      let finishReason = '';
       const emit = (segment) => {
         spoken++;
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(segment)}\n\n`));
@@ -496,11 +498,15 @@ async function handleReply(request, env, cors) {
             const data = trimmed.slice(5).trim();
             if (!data || data === '[DONE]') continue;
             let piece = '';
+            let finish = '';
             try {
-              piece = JSON.parse(data)?.choices?.[0]?.delta?.content ?? '';
+              const choice = JSON.parse(data)?.choices?.[0];
+              piece = choice?.delta?.content ?? '';
+              finish = choice?.finish_reason || '';
             } catch {
               continue;
             }
+            if (finish) finishReason = finish;
             if (!piece) continue;
             raw += piece;
             pending += piece;
@@ -508,6 +514,11 @@ async function handleReply(request, env, cors) {
           }
         }
         pump(true);
+        // A token limit is not a finished thought: say so, so the page can show
+        // the cut instead of pretending the sentence ended.
+        if (finishReason === 'length') {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ truncated: true, reason: 'length' })}\n\n`));
+        }
         if (!spoken) {
           // It answered in prose and nothing could be paired: reformat it once.
           for (const segment of await repair(env, raw)) emit(segment);
