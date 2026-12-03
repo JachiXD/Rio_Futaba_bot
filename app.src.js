@@ -13,6 +13,7 @@ import { buildMessages } from './brain.js?v=32';
 import { GroqBrain } from './groq-brain.js?v=32';
 import { FishVoice } from './fish-voice.js?v=30';
 import { Persona, getJealousy, setJealousy, JEALOUSY_LABELS, jealousyIndex } from './persona.js?v=8';
+import { Emotion, EMOTION_LABELS } from './emotion.js?v=1';
 
 const $ = (id) => document.getElementById(id);
 
@@ -114,6 +115,9 @@ let lastActivityAt = performance.now();
 let soundUnlocked = false;
 
 const avatar = new Avatar(host);
+// One emotional state for the whole character: face, status panel and debugger
+// all read this object instead of each guessing from the last line of text.
+const emotion = new Emotion();
 
 // Her only voice: Fish Audio, streamed from her own server. It reports the same
 // four events as the old in-page engine, so the avatar and the lip-sync are
@@ -713,6 +717,7 @@ async function handleUser(raw, { retry = false } = {}) {
   setState('thinking');
   lastActivityAt = performance.now();
   persona.observeUser(text);
+  emotion.consider(text, { jealousy: getJealousy(), fromUser: true });
 
   if (!retry) appendHistory(await memory.addTurn('user', text));
 
@@ -759,7 +764,10 @@ async function handleUser(raw, { retry = false } = {}) {
         continue;
       }
       if (segment.mood) {
-        avatar.applyMood(segment.mood, 5);
+        // The brain's own mood label is evidence, not a command: the emotion
+        // controller decides which state her body is actually in.
+        emotion.consider(segment.en || full, { mood: segment.mood, jealousy: getJealousy() });
+        avatar.applyMood(emotion.moodKey(), 5);
         persona.seeMood(segment.mood);
       }
     }
@@ -779,7 +787,8 @@ async function handleUser(raw, { retry = false } = {}) {
     // Mood and gestures are read off the English, because that is the half this
     // file can understand without its own Japanese tokeniser.
     avatar.readTextEmotion(subtitle);
-    avatar.applyMood(persona.finalMood(subtitle), 6);
+    emotion.consider(subtitle, { mood: persona.finalMood(subtitle), jealousy: getJealousy(), decisive: true });
+    avatar.applyMood(emotion.moodKey(), 8);
     avatar.reactTo(subtitle);
     appendHistory(await memory.addTurn('riko', pairs.length ? pairs.join('\n') : subtitle, { en: subtitle }));
     if (!spoken) noteStatus('Her voice is out of reach, so that one is on screen only.');
@@ -1141,6 +1150,85 @@ jealousySelect?.addEventListener('change', () => {
   else avatar.applyMood('calm', 2);
   setStatus(`Jealousy: ${JEALOUSY_LABELS[level]}. Her next reply is written with it.`);
 });
+
+/* ── emotional state, status panel, optional debugger ── */
+
+const csEmotionEl = $('cs-emotion');
+const csBodyEl = $('cs-body');
+const csBrainEl = $('cs-brain');
+const csVoiceEl = $('cs-voice');
+const csPersonaEl = $('cs-persona');
+const debugEl = $('debugger');
+const short = (v) => (Number(v) || 0).toFixed(2);
+let lastEmotion = emotion.active();
+let debugOpen = new URLSearchParams(location.search).has('debug');
+
+function dbgSet(id, text) {
+  const el = $(id);
+  if (el) el.textContent = text;
+}
+
+function syncDebugger() {
+  if (!debugEl || debugEl.hidden) return;
+  const snap = emotion.snapshot();
+  dbgSet('dbg-emotion', `${snap.label}${snap.manual ? ' · manual' : ''} · for ${snap.age}s`);
+  dbgSet('dbg-face', `${snap.mood}${snap.recent.length ? ` (recent: ${snap.recent.join(', ')})` : ''}`);
+  dbgSet('dbg-state', avatar.state);
+  dbgSet('dbg-mouth', `あ ${short(avatar.mouth?.aa)} · お ${short(avatar.mouth?.oh)}`);
+  dbgSet('dbg-lipsync', avatar.speaking ? `active · level ${short(avatar.mouthLevel)}` : 'off · mouth at rest');
+  dbgSet('dbg-gaze', avatar.eyes?.length ? `eye bones (${avatar.eyes.length}) · look-at override off` : 'no eye bones found');
+  dbgSet('dbg-controller', 'emotion.js → avatar.applyMood → face.applyFaceRig');
+  dbgSet('dbg-model', avatar.vrm ? 'loaded' : 'loading or failed');
+}
+
+function syncPanel() {
+  emotion.tick();
+  if (emotion.active() !== lastEmotion) {
+    lastEmotion = emotion.active();
+    avatar.applyMood(emotion.moodKey(), 4);
+  }
+  if (csEmotionEl) csEmotionEl.textContent = emotion.label();
+  if (csBodyEl) csBodyEl.textContent = avatar.state || 'idle';
+  if (csBrainEl) {
+    csBrainEl.textContent = state === 'thinking' ? 'waiting for reply' : cloud.ready ? 'online · ready' : 'connecting';
+  }
+  if (csVoiceEl) {
+    csVoiceEl.textContent = avatar.speaking ? 'speaking' : state === 'speaking' ? 'preparing' : 'silent';
+  }
+  if (csPersonaEl) {
+    csPersonaEl.textContent = `100% yandere · ${(JEALOUSY_LABELS[getJealousy()] || 'Slight').toLowerCase()} jealousy`;
+  }
+  syncDebugger();
+}
+
+function setDebugger(open) {
+  debugOpen = !!open;
+  if (debugEl) debugEl.hidden = !debugOpen;
+  if (debugOpen) syncDebugger();
+}
+
+if (debugOpen) setDebugger(true);
+$('dbgclose')?.addEventListener('click', () => setDebugger(false));
+document.querySelectorAll('[data-emotion]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const key = btn.dataset.emotion;
+    if (key === 'auto') {
+      emotion.clearManual();
+      avatar.applyMood(emotion.moodKey(), 4);
+      setStatus('Animation back to automatic.');
+    } else {
+      emotion.setManual(key);
+      avatar.applyMood(emotion.moodKey(), 3600);
+      setStatus(`Previewing ${EMOTION_LABELS[key]}. Press Auto to hand it back.`);
+    }
+    syncDebugger();
+  });
+});
+addEventListener('keydown', (event) => {
+  if (event.shiftKey && (event.key === 'D' || event.key === 'd')) setDebugger(!debugOpen);
+});
+setInterval(syncPanel, 400);
+syncPanel();
 
 function openPanel() {
   updatePanel();

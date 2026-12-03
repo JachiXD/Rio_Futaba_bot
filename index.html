@@ -774,6 +774,103 @@
   </div>
 
   <!-- versioned so a browser can never keep serving an older build of her voice -->
-  <script type="module" src="./app.js?v=61"></script>
+  <script type="module" src="./app.js?v=62"></script>
+<style>
+    /* Character status: compact, top-right, never over her face. */
+    #charstatus {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 40;
+      min-width: 202px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--stroke);
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      box-shadow: var(--shadow-sm);
+      font: 500 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: .02em;
+      color: var(--ink-soft);
+      pointer-events: none;
+    }
+    #charstatus .cs-row { display: flex; justify-content: space-between; gap: 12px; }
+    #charstatus .cs-k { color: var(--ink-faint); text-transform: uppercase; font-size: 9.5px; letter-spacing: .12em; }
+    #charstatus .cs-v { color: var(--ink); text-align: right; }
+    #charstatus #cs-emotion { color: var(--cyan); }
+
+    /* Developer debugger: hidden unless ?debug or Shift+D. */
+    #debugger {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      z-index: 60;
+      width: 286px;
+      padding: 12px 14px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--stroke-strong);
+      background: var(--panel-solid);
+      box-shadow: var(--shadow-lg);
+      font: 500 11px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--ink-soft);
+    }
+    #debugger header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px; color: var(--cyan);
+      font-size: 10px; letter-spacing: .16em; text-transform: uppercase;
+    }
+    #debugger header button {
+      background: none; border: 0; color: var(--ink-soft);
+      font: inherit; cursor: pointer; padding: 2px 4px;
+    }
+    #debugger dl { margin: 0 0 10px; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+    #debugger dt { color: var(--ink-faint); }
+    #debugger dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+    #debugger .dbg-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+    #debugger .dbg-grid button {
+      padding: 5px 8px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--stroke); background: var(--blue-soft);
+      color: var(--ink); font: inherit; font-size: 10.5px;
+    }
+    #debugger .dbg-grid button:hover { border-color: var(--stroke-strong); color: var(--cyan); }
+
+    @media (max-width: 720px) {
+      #charstatus { min-width: 0; max-width: 46vw; padding: 8px 9px; font-size: 10px; }
+      #charstatus .cs-k { font-size: 8.5px; }
+      #debugger { left: 10px; right: 10px; width: auto; bottom: 10px; }
+    }
+  </style>
+
+  <div id="charstatus" aria-live="polite" aria-label="Rio's current state">
+    <div class="cs-row"><span class="cs-k">Emotion</span><span class="cs-v" id="cs-emotion">Neutral</span></div>
+    <div class="cs-row"><span class="cs-k">Body</span><span class="cs-v" id="cs-body">idle</span></div>
+    <div class="cs-row"><span class="cs-k">Brain</span><span class="cs-v" id="cs-brain">connecting</span></div>
+    <div class="cs-row"><span class="cs-k">Voice</span><span class="cs-v" id="cs-voice">silent</span></div>
+    <div class="cs-row"><span class="cs-k">Personality</span><span class="cs-v" id="cs-persona">100% yandere</span></div>
+  </div>
+
+  <div id="debugger" hidden aria-label="Animation debugger">
+    <header><span>Animation debugger</span><button id="dbgclose" type="button" aria-label="Close debugger">×</button></header>
+    <dl>
+      <dt>Emotion</dt><dd id="dbg-emotion">—</dd>
+      <dt>Face</dt><dd id="dbg-face">—</dd>
+      <dt>Body state</dt><dd id="dbg-state">—</dd>
+      <dt>Mouth</dt><dd id="dbg-mouth">—</dd>
+      <dt>Lip-sync</dt><dd id="dbg-lipsync">—</dd>
+      <dt>Gaze</dt><dd id="dbg-gaze">—</dd>
+      <dt>Controller</dt><dd id="dbg-controller">—</dd>
+      <dt>Model</dt><dd id="dbg-model">—</dd>
+    </dl>
+    <div class="dbg-grid">
+      <button type="button" data-emotion="neutral">Neutral</button>
+      <button type="button" data-emotion="happy">Happy</button>
+      <button type="button" data-emotion="jealous">Jealous</button>
+      <button type="button" data-emotion="annoyed">Annoyed</button>
+      <button type="button" data-emotion="embarrassed">Embarrassed</button>
+      <button type="button" data-emotion="surprised">Surprised</button>
+      <button type="button" data-emotion="thinking">Thinking</button>
+      <button type="button" data-emotion="auto">Auto</button>
+    </div>
+  </div>
 </body>
 </html>

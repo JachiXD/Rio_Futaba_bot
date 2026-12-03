@@ -8,4 +8,4 @@
 // vrm-lite.js is imported first, and on purpose: it has to have replaced
 // window.fetch before anything asks the network for her body.
 import './vrm-lite.js?v=9';
-import './app.src.js?v=61';
+import './app.src.js?v=62';
