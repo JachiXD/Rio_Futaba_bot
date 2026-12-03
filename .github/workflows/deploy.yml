@@ -1,0 +1,33 @@
+name: Deploy Rio Futaba AI to GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # No build step: the app is plain ES modules served from the repository
+      # root, and every path in it is relative, so it runs unchanged under
+      # /Rio_Futaba_bot/.
+      - name: Stage the static site
+        run: |
+          mkdir -p dist
+          rsync -a --exclude '.git' --exclude 'node_modules' --exclude 'dist' ./ dist/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

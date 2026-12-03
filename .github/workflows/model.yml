@@ -1,0 +1,55 @@
+name: Set her body from a model zip
+
+# Drop a *.vrm.zip in the repository root and this turns it into riko.vrm: it
+# unpacks the newest archive, shrinks it with scripts/shrink-vrm.mjs (which
+# keeps the VRM rig, bones and materials intact), writes the expression groups
+# her page drives and commits the result, which is the file the page loads.
+on:
+  push:
+    paths:
+      - "*.vrm.zip"
+      - ".github/workflows/model.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: set-body
+  cancel-in-progress: true
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Unzip the newest model archive
+        run: python3 scripts/unpack-model.py raw-model.vrm
+
+      - name: Shrink it, keeping the rig intact
+        run: |
+          set -euo pipefail
+          node scripts/shrink-vrm.mjs raw-model.vrm riko.vrm || cp raw-model.vrm riko.vrm
+          ls -l riko.vrm
+
+      - name: Give the model her face expressions
+        run: python3 scripts/add-expressions.py riko.vrm
+
+      - name: Commit riko.vrm
+        run: |
+          set -euo pipefail
+          rm -f raw-model.vrm
+          git config user.name "riko-bot"
+          git config user.email "riko-bot@users.noreply.github.com"
+          git add riko.vrm
+          if git diff --cached --quiet; then
+            echo "riko.vrm already matches the newest archive"
+            exit 0
+          fi
+          git commit -m "Set riko.vrm from the newest model archive"
+          git push

@@ -1,0 +1,19 @@
+{
+  "name": "Rio Futaba AI",
+  "short_name": "Rio Futaba",
+  "description": "A scientific, analytical VRM companion with an online brain and voice.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#050a13",
+  "theme_color": "#060d18",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1526'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%235fe3f2'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

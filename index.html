@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#060d18">
+  <title>Rio Futaba AI</title>
+  <meta name="description" content="Rio Futaba AI — a scientific, analytical VRM companion with an online brain, an online voice and long-term memory, running in the browser.">
+  <meta name="application-name" content="Rio Futaba AI">
+  <meta property="og:title" content="Rio Futaba AI">
+  <meta property="og:description" content="A scientific, analytical VRM companion running in the browser with an online brain and voice.">
+  <meta property="og:type" content="website">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1526'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%235fe3f2'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='9' fill='none' stroke='%235fe3f2' stroke-width='2.5' stroke-opacity='.75' transform='rotate(-28 32 32)'/%3E%3Cellipse cx='32' cy='32' rx='22' ry='9' fill='none' stroke='%234a7fb5' stroke-width='2.5' transform='rotate(28 32 32)'/%3E%3C/svg%3E">
+  <style>
+    /* ── palette ──────────────────────────────────────────────────────────
+       A research lab at night: deep navy, muted blue, cyan instrumentation
+       and a cold white readout. The 3D canvas is transparent, so everything
+       painted here is the room she stands in. */
+    :root {
+      --ink: #eaf2fb;
+      --ink-soft: rgba(226, 238, 250, .66);
+      --ink-faint: rgba(226, 238, 250, .42);
+      --bg-deep: #050a13;
+      --bg: #08111f;
+      --panel: rgba(16, 30, 50, .72);
+      --panel-solid: #0c1728;
+      --navy: #0a1526;
+      --cyan: #5fe3f2;
+      --cyan-soft: rgba(95, 227, 242, .14);
+      --blue: #6c9dd0;
+      --blue-soft: rgba(108, 157, 208, .14);
+      --steel: #9fb3c8;
+      --white: #ffffff;
+      --stroke: rgba(140, 180, 215, .13);
+      --stroke-strong: rgba(95, 227, 242, .34);
+      --shadow-lg: 0 26px 60px rgba(2, 6, 13, .66);
+      --shadow-sm: 0 10px 26px rgba(2, 6, 13, .46);
+      --ease: cubic-bezier(.22, .61, .36, 1);
+      --font: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      background: #050a13;
+      color: var(--ink);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      -webkit-tap-highlight-color: transparent;
+    }
+    button, input, select, a { font-family: inherit; }
+    :focus-visible { outline: 2px solid rgba(95, 227, 242, .72); outline-offset: 3px; }
+
+    /* ── the lab behind her ───────────────────────────────────────────── */
+    #backdrop {
+      position: fixed; inset: 0; z-index: -1; overflow: hidden;
+      background:
+        radial-gradient(80% 40% at 50% 96%, rgba(95, 227, 242, .10), rgba(95, 227, 242, 0) 74%),
+        radial-gradient(130% 88% at 50% 0%, #12253d 0%, #0d1c31 36%, #08121f 68%, #050a13 100%);
+    }
+    #backdrop > * { position: absolute; pointer-events: none; }
+
+    /* A measured grid, the way a lab bench is ruled: faint, never busy. */
+    .grid {
+      inset: 0; opacity: .5;
+      background-image:
+        linear-gradient(to right, rgba(120, 170, 210, .075) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(120, 170, 210, .075) 1px, transparent 1px);
+      background-size: 68px 68px;
+      mask-image: radial-gradient(120% 90% at 50% 40%, #000 20%, rgba(0, 0, 0, .35) 70%, transparent 100%);
+      -webkit-mask-image: radial-gradient(120% 90% at 50% 40%, #000 20%, rgba(0, 0, 0, .35) 70%, transparent 100%);
+    }
+    .grid-fine {
+      inset: 0; opacity: .35;
+      background-image:
+        linear-gradient(to right, rgba(120, 170, 210, .05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(120, 170, 210, .05) 1px, transparent 1px);
+      background-size: 17px 17px;
+      mask-image: radial-gradient(80% 60% at 50% 50%, #000 0%, transparent 78%);
+      -webkit-mask-image: radial-gradient(80% 60% at 50% 50%, #000 0%, transparent 78%);
+    }
+
+    /* The cold instrument light behind her shoulder, not a moon. */
+    .halo {
+      left: 50%; top: 6%; width: min(62vw, 620px); aspect-ratio: 1;
+      transform: translateX(-50%);
+      border-radius: 50%;
+      background: radial-gradient(circle at 50% 50%,
+        rgba(120, 210, 235, .16) 0%, rgba(80, 150, 200, .10) 38%, rgba(30, 70, 110, 0) 70%);
+      filter: blur(2px);
+      opacity: .9;
+    }
+
+    /* The bench line she stands on. */
+    .floor {
+      left: -10%; right: -10%; bottom: -6%; height: 30%;
+      background: linear-gradient(to top, rgba(6, 12, 22, .96) 0%, rgba(8, 17, 30, .55) 46%, rgba(8, 17, 30, 0) 100%);
+    }
+
+    /* Instrument wash: cyan on one side, muted blue on the other. */
+    .electro {
+      inset: 0; mix-blend-mode: screen;
+      background:
+        radial-gradient(42% 30% at 84% 14%, rgba(95, 227, 242, .12), rgba(95, 227, 242, 0) 72%),
+        radial-gradient(36% 26% at 12% 8%, rgba(108, 157, 208, .14), rgba(108, 157, 208, 0) 74%);
+    }
+
+    /* ── foreground framing ───────────────────────────────────────────────
+       Corner brackets, the way a viewfinder is ruled. No decoration beyond
+       that: the interface has to read as an instrument, not a shrine. */
+    #ornaments { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+    #ornaments > * { position: absolute; }
+    .bracket {
+      width: 46px; height: 46px;
+      border: 1px solid rgba(95, 227, 242, .26);
+      opacity: .8;
+    }
+    .bracket-tl { top: calc(14px + env(safe-area-inset-top)); left: 14px; border-right: 0; border-bottom: 0; }
+    .bracket-tr { top: calc(14px + env(safe-area-inset-top)); right: 14px; border-left: 0; border-bottom: 0; }
+    .bracket-bl { bottom: calc(14px + env(safe-area-inset-bottom)); left: 14px; border-right: 0; border-top: 0; }
+    .bracket-br { bottom: calc(14px + env(safe-area-inset-bottom)); right: 14px; border-left: 0; border-top: 0; }
+
+    /* The scale ticks along the top edge — a readout, deliberately unreadable. */
+    .ticks {
+      left: 0; right: 0; top: calc(10px + env(safe-area-inset-top)); height: 8px;
+      background-image: repeating-linear-gradient(to right, rgba(150, 195, 225, .22) 0 1px, transparent 1px 26px);
+      opacity: .5;
+      mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+      -webkit-mask-image: linear-gradient(to right, transparent, #000 18%, #000 82%, transparent);
+    }
+
+    /* ── drifting data motes ──────────────────────────────────────────── */
+    #petals { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+    #petals i {
+      position: absolute; bottom: -6vh; left: var(--x, 50%);
+      width: calc(3px * var(--s, 1)); height: calc(3px * var(--s, 1));
+      border-radius: 1px;
+      background: rgba(120, 225, 240, .8);
+      box-shadow: 0 0 8px rgba(95, 227, 242, .55);
+      animation: mote-rise var(--d, 26s) linear var(--dl, 0s) infinite;
+      will-change: transform, opacity;
+    }
+    @keyframes mote-rise {
+      0% { transform: translate3d(0, 0, 0); opacity: 0; }
+      12% { opacity: var(--o, .4); }
+      80% { opacity: var(--o, .4); }
+      100% { transform: translate3d(3vw, -112vh, 0); opacity: 0; }
+    }
+
+    /* ── stage ────────────────────────────────────────────────────────── */
+    #scene { position: fixed; inset: 0; z-index: 0; }
+    #scene canvas { display: block; }
+
+    /* A vignette that sinks the edges and keeps the controls legible, while
+       leaving the navy behind her untouched. */
+    #atmosphere {
+      position: fixed; inset: 0; z-index: 1; pointer-events: none;
+      background:
+        radial-gradient(40% 34% at 50% 62%,
+          rgba(150, 210, 240, .10) 0%,
+          rgba(120, 180, 220, .05) 60%,
+          rgba(120, 180, 220, 0) 100%),
+        radial-gradient(128% 104% at 50% 42%,
+          rgba(0, 0, 0, 0) 30%,
+          rgba(4, 9, 16, .34) 66%,
+          rgba(3, 7, 13, .86) 100%),
+        linear-gradient(to top,
+          rgba(4, 8, 14, .97) 0%,
+          rgba(4, 8, 14, .86) 12%,
+          rgba(4, 8, 14, .32) 27%,
+          rgba(4, 8, 14, 0) 40%);
+    }
+    #glow {
+      position: fixed; inset: 0; z-index: 2; pointer-events: none;
+      mix-blend-mode: screen;
+      background:
+        radial-gradient(44% 34% at 74% 6%, rgba(95, 227, 242, .10), rgba(95, 227, 242, 0) 72%),
+        radial-gradient(42% 32% at 16% 4%, rgba(108, 157, 208, .12), rgba(108, 157, 208, 0) 74%);
+    }
+
+    /* ── top bar ──────────────────────────────────────────────────────── */
+    #topbar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 3;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: calc(24px + env(safe-area-inset-top)) clamp(22px, 3.4vw, 40px) 0;
+      pointer-events: none;
+    }
+    /* The name plate is the way into her settings, so the control bar itself
+       stays down to the three things you use to talk to her. */
+    .brand {
+      display: inline-flex; align-items: center; gap: 11px;
+      padding: 8px 16px 8px 12px; border-radius: 8px;
+      background: linear-gradient(155deg, rgba(16, 32, 54, .9), rgba(8, 17, 30, .86));
+      border: 1px solid var(--stroke);
+      box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, .04);
+      color: inherit; text-align: left; cursor: pointer;
+      pointer-events: auto;
+    }
+    .brand:hover {
+      background: linear-gradient(155deg, rgba(24, 46, 76, .92), rgba(11, 24, 40, .9));
+      border-color: var(--stroke-strong);
+    }
+    .brand:active { transform: scale(.99); }
+    .brand-dot {
+      width: 8px; height: 8px; border-radius: 2px;
+      background: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(95, 227, 242, .12), 0 0 12px rgba(95, 227, 242, .8);
+    }
+    .brand-text { display: flex; flex-direction: column; gap: 2px; }
+    .brand-name {
+      font-size: 12.5px; font-weight: 650; letter-spacing: .2em;
+      text-transform: uppercase; color: #f2f8ff;
+    }
+    .brand-sub {
+      font-family: var(--mono);
+      font-size: 9.5px; letter-spacing: .18em; text-transform: uppercase;
+      color: var(--ink-faint);
+    }
+
+    /* ── hud ──────────────────────────────────────────────────────────── */
+    #hud {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+      padding: 0 clamp(16px, 3.4vw, 40px) calc(18px + env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; align-items: center; gap: 11px;
+      pointer-events: none;
+    }
+
+    /* Her line of dialogue: a steel-blue readout card, kept low and to one side
+       on wide screens so it never sits over her face. The text in it is always
+       English: she speaks Japanese, and this is the translation. */
+    #line {
+      width: 100%; max-width: min(480px, 92vw);
+      max-height: 30vh; overflow-y: auto; overscroll-behavior: contain;
+      background: linear-gradient(155deg, rgba(16, 32, 54, .92), rgba(7, 15, 27, .9));
+      border: 1px solid var(--stroke);
+      border-left: 2px solid rgba(95, 227, 242, .5);
+      border-radius: 12px;
+      padding: 13px 17px 14px;
+      color: var(--ink);
+      font-size: 14.5px; line-height: 1.62; letter-spacing: .002em;
+      box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, .04);
+      opacity: 0; transform: translateY(8px);
+      transition: opacity .3s var(--ease), transform .3s var(--ease);
+      scrollbar-width: thin; scrollbar-color: rgba(95, 227, 242, .3) transparent;
+      pointer-events: auto;
+    }
+    #line.show { opacity: 1; transform: none; }
+    #line::-webkit-scrollbar { width: 6px; }
+    #line::-webkit-scrollbar-thumb { background: rgba(95, 227, 242, .26); border-radius: 999px; }
+    #who {
+      display: flex; align-items: center; gap: 7px;
+      font-family: var(--mono);
+      font-size: 10px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase;
+      color: var(--cyan); opacity: .92; margin-bottom: 6px;
+    }
+    #who::before {
+      content: ""; width: 4px; height: 4px; border-radius: 1px;
+      background: var(--cyan); box-shadow: 0 0 8px rgba(95, 227, 242, .9);
+    }
+    #text { display: block; }
+
+    /* ── controls ─────────────────────────────────────────────────────── */
+    #bar {
+      display: flex; align-items: center; justify-content: center; gap: 9px;
+      flex-wrap: wrap; pointer-events: auto;
+    }
+    button {
+      font: inherit; cursor: pointer; border: 0; border-radius: 8px;
+      transition: transform .16s var(--ease), background .16s var(--ease),
+                  box-shadow .2s var(--ease), filter .16s var(--ease), color .16s var(--ease);
+    }
+    button:active { transform: scale(.985); }
+
+    #mic {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-width: 176px; padding: 13px 24px;
+      font-size: 14.5px; font-weight: 600; letter-spacing: .01em;
+      color: #04121f;
+      background: linear-gradient(135deg, #7ef0fb 0%, #5fe3f2 52%, #79b6e8 100%);
+      box-shadow: 0 12px 30px rgba(40, 120, 160, .3), inset 0 1px 0 rgba(255, 255, 255, .55);
+    }
+    #mic:hover { filter: brightness(1.05); transform: translateY(-1px); }
+    #mic.listening {
+      background: linear-gradient(135deg, #9ff6ff, #6fe6f4);
+      animation: breathe 2.2s ease-in-out infinite;
+    }
+    #mic.thinking {
+      color: #cfe6f7;
+      background: linear-gradient(135deg, rgba(20, 42, 68, .96), rgba(12, 26, 44, .96));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 10px 26px rgba(2, 6, 13, .5),
+                  0 0 0 1px rgba(95, 227, 242, .18);
+      cursor: default;
+    }
+    @keyframes breathe {
+      0%, 100% { box-shadow: 0 12px 30px rgba(40, 120, 160, .26), 0 0 0 0 rgba(95, 227, 242, .3); }
+      50% { box-shadow: 0 12px 30px rgba(40, 120, 160, .34), 0 0 0 9px rgba(95, 227, 242, 0); }
+    }
+
+    /* Secondary control: one quiet instrument key. */
+    #kb, #logbtn {
+      width: 44px; height: 44px; padding: 0;
+      display: inline-grid; place-items: center;
+      font-size: 15px; line-height: 1;
+      color: var(--ink-soft);
+      background: rgba(12, 25, 42, .72);
+      border: 1px solid var(--stroke);
+      box-shadow: var(--shadow-sm);
+    }
+    #kb:hover, #logbtn:hover {
+      color: #eafaff; background: rgba(22, 44, 70, .86);
+      border-color: var(--stroke-strong); transform: translateY(-1px);
+    }
+
+    #unmute, #newtab {
+      padding: 11px 18px; font-size: 13px; font-weight: 550;
+      color: #e8f4ff;
+      background: rgba(14, 29, 48, .8);
+      border: 1px solid var(--stroke);
+      box-shadow: var(--shadow-sm);
+      text-decoration: none;
+    }
+    #unmute:hover, #newtab:hover { background: rgba(24, 46, 74, .9); border-color: var(--stroke-strong); }
+    #unmute[hidden], #newtab[hidden] { display: none; }
+
+    /* ── message input ────────────────────────────────────────────────── */
+    #typeform {
+      display: flex; align-items: center; gap: 8px;
+      width: min(520px, 92vw); pointer-events: auto;
+      padding: 6px 6px 6px 6px;
+      background: rgba(11, 23, 39, .86);
+      border: 1px solid var(--stroke);
+      border-radius: 10px;
+      box-shadow: var(--shadow-lg);
+      transition: border-color .2s var(--ease), box-shadow .2s var(--ease);
+    }
+    #typeform[hidden] { display: none; }
+    #typeform:focus-within {
+      border-color: var(--stroke-strong);
+      box-shadow: var(--shadow-lg), 0 0 0 3px rgba(95, 227, 242, .1);
+    }
+    #typed {
+      flex: 1; min-width: 0;
+      font: inherit; font-size: 14.5px; color: var(--ink);
+      padding: 10px 14px; border-radius: 6px;
+      border: 0; background: transparent; outline: none;
+    }
+    #typed::placeholder { color: var(--ink-faint); }
+    #typeform button {
+      padding: 10px 18px; font-size: 13.5px; font-weight: 600; color: #04121f;
+      background: linear-gradient(135deg, #7ef0fb, #79b6e8);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45);
+    }
+    #typeform button:hover { filter: brightness(1.05); }
+
+    #status {
+      font-family: var(--mono);
+      font-size: 11px; letter-spacing: .02em; text-align: center;
+      color: var(--ink-faint);
+      max-width: min(560px, 90vw);
+      transition: color .3s var(--ease);
+    }
+
+    /* ── boot ─────────────────────────────────────────────────────────── */
+    #boot {
+      position: fixed; inset: 0; z-index: 5; display: grid; place-items: center;
+      background:
+        radial-gradient(60% 40% at 50% 34%, rgba(60, 130, 180, .16), rgba(60, 130, 180, 0) 70%),
+        radial-gradient(90% 70% at 50% 32%, #0e1e33 0%, #091424 58%, #050a13 100%);
+      color: var(--ink);
+      transition: opacity .55s var(--ease);
+    }
+    #boot.gone { opacity: 0; pointer-events: none; }
+    .bootcard { width: min(340px, 82vw); text-align: center; }
+    .bootmark {
+      width: 46px; height: 46px; margin: 0 auto 18px; border-radius: 10px;
+      background: transparent;
+      border: 1px solid rgba(95, 227, 242, .5);
+      box-shadow: 0 0 0 6px rgba(95, 227, 242, .06), 0 0 34px rgba(95, 227, 242, .26);
+      animation: breathe 3s ease-in-out infinite;
+      position: relative;
+    }
+    .bootmark::after {
+      content: ""; position: absolute; inset: 0; margin: auto;
+      width: 8px; height: 8px; border-radius: 50%; background: var(--cyan);
+      box-shadow: 0 0 12px rgba(95, 227, 242, .9);
+    }
+    #boot .boottitle { font-size: 14px; font-weight: 600; letter-spacing: .04em; }
+    #boot .boottitle small {
+      display: block; margin-top: 7px; font-family: var(--mono);
+      font-size: 11px; font-weight: 400; color: var(--ink-faint); letter-spacing: .02em;
+    }
+    #bootmsg {
+      margin-top: 20px; font-family: var(--mono);
+      font-size: 11.5px; color: var(--ink-soft); min-height: 17px;
+      transition: opacity .3s var(--ease);
+    }
+    #bootbar {
+      margin-top: 12px; height: 3px; border-radius: 2px; overflow: hidden;
+      background: rgba(255, 255, 255, .07);
+    }
+    #bootbar[hidden] { display: none; }
+    #bootfill {
+      display: block; height: 100%; width: 0%; border-radius: 2px;
+      background: linear-gradient(90deg, var(--blue), var(--cyan));
+      transition: width .4s var(--ease);
+    }
+    #bootretry, #bootskip {
+      margin-top: 18px; padding: 10px 18px; font-size: 12.5px; font-weight: 550;
+      color: var(--ink); background: rgba(255, 255, 255, .05);
+      border: 1px solid var(--stroke);
+    }
+    #bootretry:hover, #bootskip:hover { background: rgba(255, 255, 255, .09); border-color: var(--stroke-strong); }
+    #bootretry[hidden], #bootskip[hidden] { display: none; }
+    .bootrow { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+
+    /* ── settings panel ───────────────────────────────────────────────── */
+    #panel, #log {
+      position: fixed; inset: 0; z-index: 6; display: none; place-items: center;
+      padding: 18px;
+      background: rgba(3, 7, 13, .78);
+    }
+    #panel.open, #log.open { display: grid; animation: fadeIn .22s var(--ease); }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .card {
+      width: min(520px, 100%); max-height: min(86vh, 700px);
+      display: flex; flex-direction: column; overflow: hidden;
+      background: linear-gradient(165deg, #0e1e33 0%, #0a1626 62%, #07111e 100%);
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      box-shadow: 0 34px 80px rgba(1, 4, 9, .74), inset 0 1px 0 rgba(255, 255, 255, .04);
+      animation: rise .26s var(--ease);
+    }
+    @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.99); } to { opacity: 1; transform: none; } }
+    .card header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 20px 12px;
+      border-bottom: 1px solid rgba(140, 180, 215, .09);
+    }
+    .card h2 {
+      margin: 0; font-size: 13px; font-weight: 650;
+      letter-spacing: .14em; text-transform: uppercase; color: #eef7ff;
+    }
+    .card h3 {
+      margin: 20px 0 9px; font-family: var(--mono);
+      font-size: 10px; font-weight: 600;
+      letter-spacing: .18em; text-transform: uppercase;
+      color: var(--cyan); opacity: .8;
+    }
+    .card .body {
+      overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 22px;
+      scrollbar-width: thin; scrollbar-color: rgba(95, 227, 242, .24) transparent;
+    }
+    .card .body::-webkit-scrollbar { width: 6px; }
+    .card .body::-webkit-scrollbar-thumb { background: rgba(95, 227, 242, .22); border-radius: 999px; }
+    .icon {
+      padding: 5px 9px; font-size: 14px; color: var(--ink-faint);
+      background: transparent; border-radius: 6px;
+    }
+    .icon:hover { color: var(--cyan); background: rgba(255, 255, 255, .05); }
+    .hint { margin: 9px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
+    .btn {
+      padding: 10px 16px; font-size: 13px; font-weight: 600; color: #04121f;
+      background: linear-gradient(135deg, #7ef0fb, #79b6e8);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4);
+    }
+    .btn:hover { filter: brightness(1.05); }
+    .btn.ghost {
+      color: var(--ink); background: rgba(255, 255, 255, .045);
+      border: 1px solid var(--stroke); box-shadow: none;
+    }
+    .btn.ghost:hover { background: rgba(255, 255, 255, .09); border-color: var(--stroke-strong); }
+    .btn.danger {
+      color: #ffb4b4; background: transparent;
+      border: 1px solid rgba(255, 150, 150, .26);
+    }
+    .btn.danger:hover { background: rgba(255, 150, 150, .09); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    select {
+      flex: 1; min-width: 168px; font-size: 13px; color: var(--ink);
+      padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--stroke); background: rgba(255, 255, 255, .04);
+      outline: none;
+    }
+    select:focus { border-color: var(--stroke-strong); }
+    /* A labelled control that reads as a row of instrumentation. */
+    .field {
+      display: flex; align-items: center; gap: 12px;
+      margin-top: 10px; padding: 10px 12px;
+      background: rgba(255, 255, 255, .035);
+      border: 1px solid var(--stroke); border-radius: 9px;
+    }
+    .field > span {
+      flex: 0 0 auto; font-family: var(--mono);
+      font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase;
+      color: var(--steel);
+    }
+    .field select { flex: 1; min-width: 0; padding: 8px 10px; }
+    #brainbar {
+      margin-top: 10px; height: 3px; border-radius: 2px; overflow: hidden;
+      background: rgba(255, 255, 255, .07);
+    }
+    #brainbar[hidden] { display: none; }
+    #brainfill {
+      display: block; height: 100%; width: 0%; border-radius: 2px;
+      background: linear-gradient(90deg, var(--blue), var(--cyan));
+      transition: width .32s var(--ease);
+    }
+    #memlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+    #memlist li {
+      display: flex; align-items: flex-start; gap: 7px;
+      padding: 10px 11px; border-radius: 8px; font-size: 13.5px; line-height: 1.5;
+      color: var(--ink); background: rgba(255, 255, 255, .04);
+      border: 1px solid var(--stroke);
+    }
+    #memlist li span { flex: 1; }
+    #memlist input {
+      flex: 1; font-size: 13.5px; color: var(--ink);
+      padding: 6px 9px; border-radius: 6px;
+      border: 1px solid var(--stroke); background: rgba(4, 10, 18, .6); outline: none;
+    }
+    #memempty { margin: 0; font-size: 13px; color: var(--ink-faint); }
+
+    /* ── connection notice ─────────────────────────────────────────────── */
+    #conn {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      justify-content: center; max-width: min(560px, 92vw);
+      padding: 9px 10px 9px 14px; border-radius: 9px;
+      font-size: 12.5px; line-height: 1.45; color: #ffdcdc;
+      background: rgba(58, 20, 24, .88);
+      border: 1px solid rgba(255, 150, 150, .28);
+      box-shadow: var(--shadow-sm); pointer-events: auto;
+    }
+    #conn[hidden] { display: none; }
+    #conn button {
+      padding: 7px 14px; font-size: 12px; font-weight: 600; color: #200f12;
+      background: linear-gradient(135deg, #ffc9c9, #ffb4b4);
+      border-radius: 6px;
+    }
+
+    /* ── conversation history ──────────────────────────────────────────── */
+    #loglist {
+      display: flex; flex-direction: column; gap: 9px;
+      max-height: min(60vh, 470px); overflow-y: auto; overscroll-behavior: contain;
+      padding-right: 4px; scrollbar-width: thin;
+      scrollbar-color: rgba(95, 227, 242, .24) transparent;
+    }
+    .msg {
+      display: flex; flex-direction: column; gap: 3px;
+      padding: 9px 11px; border-radius: 8px;
+      background: rgba(255, 255, 255, .035);
+      border: 1px solid var(--stroke);
+    }
+    .msg.you { border-color: rgba(108, 157, 208, .26); }
+    .msg .meta {
+      font-family: var(--mono);
+      font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase;
+      color: var(--cyan); opacity: .7;
+    }
+    .msg .body { font-size: 13.5px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; }
+
+    /* ── responsive ───────────────────────────────────────────────────── */
+
+    /* Wide screens: the caption moves out of her centre line, to the left,
+       while the controls stay centred under her. */
+    @media (min-width: 901px) {
+      #hud { align-items: center; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+      #line {
+        align-self: flex-start;
+        width: min(430px, 38vw); max-width: 430px;
+        margin-left: clamp(6px, 2.5vw, 44px);
+        margin-bottom: 4px;
+        font-size: 14.5px;
+      }
+      #status { font-size: 11.5px; }
+    }
+
+    /* Tablets and small laptops: tighter margins, her face still clear. */
+    @media (max-width: 900px) {
+      #line { max-width: min(560px, 92vw); }
+      #mic { min-width: 160px; padding: 12px 20px; }
+      .bracket { width: 32px; height: 32px; }
+    }
+
+    /* Phones: everything stacks, the card takes the width, controls shrink. */
+    @media (max-width: 560px) {
+      #topbar { padding-top: calc(16px + env(safe-area-inset-top)); }
+      .brand-sub { display: none; }
+      .brand { padding: 6px 12px 6px 10px; gap: 8px; }
+      #hud { gap: 9px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+      #line {
+        max-width: 100%; max-height: 26vh;
+        font-size: 14px; padding: 12px 14px 13px; border-radius: 10px;
+      }
+      #mic { min-width: 0; padding: 12px 18px; font-size: 14px; }
+      #kb { width: 42px; height: 42px; }
+      #typeform { width: 100%; }
+      #status { font-size: 10.5px; }
+      .halo { width: 90vw; opacity: .7; }
+      .bracket { display: none; }
+      .ticks { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+      #petals { display: none; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.179.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.179.1/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.4.1/lib/three-vrm.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- The lab she stands in. Painted here rather than in WebGL so it costs
+       nothing and stays sharp at any size. -->
+  <div id="backdrop" aria-hidden="true">
+    <div class="grid"></div>
+    <div class="grid-fine"></div>
+    <div class="halo"></div>
+    <div class="electro"></div>
+    <div class="floor"></div>
+  </div>
+
+  <div id="ornaments" aria-hidden="true">
+    <span class="ticks"></span>
+    <span class="bracket bracket-tl"></span>
+    <span class="bracket bracket-tr"></span>
+    <span class="bracket bracket-bl"></span>
+    <span class="bracket bracket-br"></span>
+  </div>
+
+  <div id="scene" aria-label="Rio Futaba, 3D model"></div>
+  <div id="atmosphere" aria-hidden="true"></div>
+  <div id="glow" aria-hidden="true"></div>
+
+  <!-- Slow motes in the instrument light; they never cross her face. -->
+  <div id="petals" aria-hidden="true">
+    <i style="--x:6%;  --d:34s; --dl:-4s;  --o:.22; --s:.8"></i>
+    <i style="--x:13%; --d:27s; --dl:-19s; --o:.3;  --s:1"></i>
+    <i style="--x:21%; --d:31s; --dl:-11s; --o:.2;  --s:.7"></i>
+    <i style="--x:29%; --d:24s; --dl:-2s;  --o:.34; --s:1.1"></i>
+    <i style="--x:37%; --d:36s; --dl:-25s; --o:.18; --s:.6"></i>
+    <i style="--x:44%; --d:22s; --dl:-8s;  --o:.3;  --s:.9"></i>
+    <i style="--x:52%; --d:33s; --dl:-16s; --o:.22; --s:.75"></i>
+    <i style="--x:61%; --d:26s; --dl:-6s;  --o:.3;  --s:1.05"></i>
+    <i style="--x:69%; --d:30s; --dl:-21s; --o:.2;  --s:.7"></i>
+    <i style="--x:77%; --d:25s; --dl:-13s; --o:.32; --s:.95"></i>
+    <i style="--x:85%; --d:35s; --dl:-28s; --o:.2;  --s:.7"></i>
+    <i style="--x:92%; --d:23s; --dl:-9s;  --o:.3;  --s:1"></i>
+    <i style="--x:97%; --d:37s; --dl:-31s; --o:.16; --s:.6"></i>
+  </div>
+
+  <header id="topbar">
+    <button id="settings" class="brand" type="button" title="Personality, voice, brain and memory" aria-label="Personality, voice, brain and memory">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-text">
+        <span class="brand-name">Rio Futaba</span>
+        <span class="brand-sub">AI · Analytical Core</span>
+      </span>
+    </button>
+  </header>
+
+  <div id="hud">
+    <div id="line"><span id="who"></span><span id="text"></span></div>
+    <div id="bar">
+      <button id="mic" type="button">🎙 Tap to talk</button>
+      <button id="kb" type="button" title="Type instead" aria-label="Type instead">⌨</button>
+      <button id="logbtn" type="button" title="Conversation history" aria-label="Conversation history">🕘</button>
+      <button id="unmute" type="button" hidden>🔊 Tap to hear her</button>
+      <a id="newtab" href="./" target="_blank" rel="noopener noreferrer" hidden>↗ Open in a new tab</a>
+    </div>
+    <form id="typeform" hidden>
+      <input id="typed" placeholder="Type to Rio…" autocomplete="off" aria-label="Message Rio">
+      <button type="submit">Send</button>
+    </form>
+    <div id="conn" hidden>
+      <span id="connmsg"></span>
+      <button id="connretry" type="button">Retry</button>
+    </div>
+    <div id="status" role="status" aria-live="polite">Press the mic and say hi.</div>
+  </div>
+
+  <div id="boot">
+    <div class="bootcard">
+      <div class="bootmark" aria-hidden="true"></div>
+      <div class="boottitle">Initializing Rio Futaba…<small>her body loads here; her voice and brain come from her server</small></div>
+      <div id="bootmsg">Loading her model…</div>
+      <div id="bootbar" hidden><i id="bootfill"></i></div>
+      <div class="bootrow">
+        <button id="bootretry" type="button" hidden>Try her voice again</button>
+        <button id="bootskip" type="button" hidden>Start without waiting</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="log" aria-hidden="true">
+    <div class="card" role="dialog" aria-modal="true" aria-label="Conversation history">
+      <header>
+        <h2>Conversation</h2>
+        <button id="logclose" class="icon" type="button" title="Close" aria-label="Close">✕</button>
+      </header>
+      <div class="body">
+        <div id="loglist"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="panel" aria-hidden="true">
+    <div class="card" role="dialog" aria-modal="true" aria-label="Personality, voice, brain and memory">
+      <header>
+        <h2>Rio · Control Panel</h2>
+        <button id="panelclose" class="icon" type="button" title="Close" aria-label="Close">✕</button>
+      </header>
+      <div class="body">
+        <h3>Personality</h3>
+        <p class="hint" id="personastate">Devoted, analytical, possessive in roleplay.</p>
+        <label class="field" for="jealousy">
+          <span>Jealousy</span>
+          <select id="jealousy" aria-label="Jealousy level">
+            <option value="0">1 · Normal</option>
+            <option value="1">2 · Slight</option>
+            <option value="2">3 · Moderate</option>
+            <option value="3">4 · High</option>
+          </select>
+        </label>
+        <p class="hint" id="jealousyhint"></p>
+        <p class="hint">
+          This is not decoration. The level is written into the instructions her online brain
+          receives on every reply, and it also colours her expressions, so changing it changes
+          what she says next.
+        </p>
+
+        <h3>Her voice</h3>
+        <p class="hint" id="voicestate">Checking her voice…</p>
+        <div class="row">
+          <button id="voice-demo" class="btn ghost" type="button">Hear a sample</button>
+          <button id="voice-retry" class="btn ghost" type="button">Rebuild voice</button>
+        </div>
+
+        <h3>Her brain</h3>
+        <p class="hint" id="brainstate">Checking…</p>
+        <p class="hint">
+          Every reply comes from her online brain through her own server. Nothing is generated
+          on this device, and there is no offline fallback: if the service cannot be reached,
+          she says so and offers a retry.
+        </p>
+        <p class="hint" id="capstate"></p>
+
+        <h3>Conversation</h3>
+        <p class="hint" id="convcount">Checking what is saved…</p>
+        <div class="row">
+          <button id="convopen" class="btn ghost" type="button">View history</button>
+          <button id="convclear" class="btn danger" type="button">Clear conversation</button>
+        </div>
+
+        <h3>What she remembers</h3>
+        <ul id="memlist"></ul>
+        <p id="memempty">Nothing yet. She learns things you tell her about yourself as you talk.</p>
+        <div class="row">
+          <button id="memadd" class="btn ghost" type="button">Add a memory</button>
+          <button id="memexport" class="btn ghost" type="button">Export backup</button>
+          <button id="memclear" class="btn danger" type="button">Clear all</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- versioned so a browser can never keep serving an older build of her voice -->
+  <script type="module" src="./app.js?v=60"></script>
+</body>
+</html>
