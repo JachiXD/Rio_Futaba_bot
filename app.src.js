@@ -1054,6 +1054,20 @@ function esc(text) {
   return String(text ?? '');
 }
 
+/** "saved 3 days ago" — facts carry `at`, so the panel can say when. */
+function relativeAge(at) {
+  const age = Date.now() - Number(at || 0);
+  if (!Number.isFinite(age) || age <= 0) return 'saved';
+  const mins = Math.floor(age / 60000);
+  if (mins < 1) return 'saved just now';
+  if (mins < 60) return `saved ${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `saved ${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `saved ${days}d ago`;
+  return `saved ${new Date(Number(at)).toLocaleDateString()}`;
+}
+
 function renderFacts() {
   if (!memList) return;
   memList.innerHTML = '';
@@ -1104,7 +1118,17 @@ function renderFacts() {
       renderFacts();
     });
 
-    item.append(label, edit, remove);
+    item.append(label);
+    // When it was saved, so an old or wrong memory is easy to spot.
+    if (fact.at) {
+      const when = document.createElement('time');
+      when.className = 'memwhen';
+      when.dateTime = new Date(fact.at).toISOString();
+      when.textContent = relativeAge(fact.at);
+      when.title = new Date(fact.at).toLocaleString();
+      item.append(when);
+    }
+    item.append(edit, remove);
     memList.append(item);
   }
 }
