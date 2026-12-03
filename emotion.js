@@ -172,6 +172,9 @@ export class Emotion {
     this.now = now;
     this.current = 'neutral';
     this.enteredAt = now();
+    // The very first real feeling must not be blocked by the anti-flicker
+    // dwell, which only makes sense once she has actually changed state.
+    this.settled = false;
     this.manual = null;
     this.recent = [];
     this.lastEvidence = '';
@@ -206,12 +209,13 @@ export class Emotion {
       return false;
     }
     const dwell = this.now() - this.enteredAt;
-    if (dwell < MIN_DWELL_MS) return false;
+    if (this.settled && dwell < MIN_DWELL_MS) return false;
     const seenAt = this.recent.find((r) => r.emotion === next);
     if (seenAt && this.now() - seenAt.at < REPEAT_GUARD_MS) return false;
 
     this.current = next;
     this.enteredAt = this.now();
+    this.settled = true;
     this.recent.unshift({ emotion: next, at: this.now() });
     this.recent = this.recent.slice(0, 4);
     return true;
