@@ -251,7 +251,29 @@ export const CHANNEL_MORPHS = {
   mouthWideOpen: 'お',
 };
 
-const MORPH_NAMES = Object.values(CHANNEL_MORPHS);
+export const MORPH_NAMES = Object.values(CHANNEL_MORPHS);
+
+/* How fast each morph channel travels, in the fraction of the remaining
+   distance per second. They are grouped by the layer they belong to so a mood
+   change reads as a face moving — brows settling, then lids, then the mouth —
+   instead of every shape arriving on the same clock. */
+export const FACE_RATE = {
+  browUp: 4.6, browDown: 4.8, browTrouble: 4.4, browAngry: 5.0,
+  browShy: 4.2, browSmile: 4.8, browSerious: 4.6,
+  eyeSmile: 6.2, eyeCalm: 5.8, eyeWide: 7.4, eyeSad: 5.2, eyeAngry: 6.6,
+  eyeNarrow: 5.6, eyeJoy: 6.2, lowLid: 5.4, noHighlight: 3.2,
+  smallPupil: 4.0, wink: 8.0,
+  mouthSmile: 7.2, mouthSmirk: 6.8, mouthCat: 6.4, mouthNarrow: 6.6,
+  mouthOpen: 9.0, mouthWideOpen: 9.0,
+};
+
+/* The morph-name form of the same rates, so the per-frame smoothing in
+   avatar.js does not have to map channel names to shapes every frame. */
+export const MORPH_RATE = {};
+for (const key in FACE_RATE) {
+  const name = CHANNEL_MORPHS[key];
+  if (name) MORPH_RATE[name] = Math.max(MORPH_RATE[name] || 0, FACE_RATE[key]);
+}
 
 /* One arrangement of those channels per mood. Every value is a morph weight;
    zero can be omitted. These are deliberately stronger than the old stack —
@@ -445,6 +467,14 @@ export function applyFaceRig(mesh, face, mouth, eyeBlink, squint = 0) {
 
   for (const name of MORPH_NAMES) set(name, face[name] || 0);
 
+  /* Mouth budget. The smile and the spoken vowels both stretch the same lips,
+     and on this model stacking them at full weight opens the mouth past what
+     the interior shell can cover. While a vowel has the mouth open, the smile's
+     lip stretch gives up a third of its weight, so a grin stays a grin instead
+     of becoming a yawn. */
+  const open = Math.max(mouth.aa || 0, mouth.ih || 0, mouth.ou || 0, mouth.ee || 0, mouth.oh || 0);
+  if (open > 0) set(CHANNEL_MORPHS.mouthSmile, (face[CHANNEL_MORPHS.mouthSmile] || 0) * (1 - 0.3 * open));
+
   // The mood's partial squint is an accent, and it shares the blink morph with
   // the lids the expression already draws down (なごみ, 笑い, 下眼上). Give it
   // only the room that is left, so a warm expression keeps a visible eye while
@@ -457,10 +487,13 @@ export function applyFaceRig(mesh, face, mouth, eyeBlink, squint = 0) {
   set('まばたき', Math.max(eyeBlink || 0, (squint || 0) * lidRoom));
 
   // Lip-sync layer: open-mouth shapes only, and never below the expression's
-  // own mouth pose (a surprised open mouth stays open while she talks).
-  set('あ', Math.max(face['あ'] || 0, mouth.aa || 0));
-  set('い', Math.max(face['い'] || 0, mouth.ih || 0));
-  set('う', Math.max(face['う'] || 0, mouth.ou || 0));
-  set('え', Math.max(face['え'] || 0, mouth.ee || 0));
-  set('お', Math.max(face['お'] || 0, mouth.oh || 0));
+  // own mouth pose (a surprised open mouth stays open while she talks). The
+  // soft knee keeps a loud syllable from driving a shape to full weight, which
+  // is where the lips start to deform the cheek around them.
+  const soft = (v) => (v <= 0.6 ? v : 0.6 + (v - 0.6) * 0.45);
+  set('あ', Math.max(face['あ'] || 0, soft(mouth.aa || 0)));
+  set('い', Math.max(face['い'] || 0, soft(mouth.ih || 0)));
+  set('う', Math.max(face['う'] || 0, soft(mouth.ou || 0)));
+  set('え', Math.max(face['え'] || 0, soft(mouth.ee || 0)));
+  set('お', Math.max(face['お'] || 0, soft(mouth.oh || 0)));
 }

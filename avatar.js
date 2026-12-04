@@ -11,7 +11,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
 import { clamp, approach, emptyChannels } from './gestures.js?v=43';
 import { captureRig, emptyDeltas, measureArms, applyPose, applyLegs } from './rig.js?v=43';
-import { buildVisemePlan, readEmotion, advanceMood, applyFaceRig, FACE, MOODS } from './face.js?v=45';
+import { buildVisemePlan, readEmotion, advanceMood, applyFaceRig, MORPH_NAMES, MORPH_RATE, FACE, MOODS } from './face.js?v=46';
 import { playGesture, beginClause, endSpeech, buildChannels, applyChannels } from './motion.js?v=43';
 import { Animator } from './animator.js?v=43';
 
@@ -122,6 +122,10 @@ export class Avatar {
     // share one vertex buffer. Merging them keeps the exact appearance and the
     // full 66-shape face at 1/25th of the morph-texture memory.
     this.#mergeMeshes(vrm);
+    // The mouth-interior shell is heavier than the lips it hides behind; see
+    // #fixMouthShell. This runs once, on the loaded geometry, before the first
+    // frame, and only touches the shell's own vertices.
+    this.mouthShellFixed = this.#fixMouthShell(this.faceMesh);
 
     // Arms down. VRM 0.x models are mirrored on this axis.
     const arm = vrm.meta?.metaVersion === '0' ? -1.46 : 1.46;
@@ -312,6 +316,50 @@ export class Avatar {
 
     this.faceMesh = merged;
     console.info(`[avatar] merged ${meshes.length} primitives into one skinned mesh`);
+  }
+
+  /**
+   * This model's mouth-interior shell (a2_kounai) does not stay inside the
+   * mouth: the smile and the five vowel shapes all push its front rim forward,
+   * and above about half weight the rim travels 1–3 mm past the lip line and
+   * the tongue. It is a flat, dark, unlit surface, so wherever it wins that
+   * depth fight it shows up as a black band across an open mouth — which is
+   * exactly the artefact that appears when she is happy and starts talking.
+   *
+   * The fix is in the deformation, not the material: strip the forward (z)
+   * component of every shape for the shell's vertices only, so it keeps its
+   * sideways and vertical spread — the mouth still opens — but never crosses
+   * the lips. Nothing is hidden, no material is changed, and no other part of
+   * the model is touched.
+   */
+  #fixMouthShell(mesh) {
+    const geometry = mesh?.geometry;
+    const index = geometry?.index?.array;
+    const groups = geometry?.groups;
+    const attrs = geometry?.morphAttributes?.position;
+    const materials = Array.isArray(mesh?.material) ? mesh.material : [mesh?.material];
+    if (!index || !groups || !attrs?.length) return 0;
+
+    const group = groups.find((g) => materials[g.materialIndex]?.name === 'a2_kounai');
+    if (!group) return 0;
+
+    const shell = new Set();
+    for (let i = group.start; i < group.start + group.count; i++) shell.add(index[i]);
+
+    let changed = 0;
+    for (const attr of attrs) {
+      const array = attr.array;
+      for (const vertex of shell) {
+        const z = vertex * 3 + 2;
+        if (array[z] > 0) {
+          array[z] = 0;
+          changed += 1;
+        }
+      }
+    }
+    for (const attr of attrs) attr.needsUpdate = true;
+    if (changed) console.info(`[avatar] seated the mouth interior behind the lips (${changed} shape offsets)`);
+    return changed;
   }
 
   #setupFace() {
@@ -517,15 +565,26 @@ export class Avatar {
     advanceMood(this, d);
     this.#updateGaze(d);
 
-    // One smoothing pass over every morph channel that is active now or was
-    // active a moment ago. Arriving a little faster than leaving keeps
-    // expressions responsive without ever snapping.
+    // One smoothing pass over every morph channel. Each layer travels at its
+    // own speed (eyes answer first, the mouth follows speech, brows settle
+    // last) and each step is eased, so a mood change is a transition rather
+    // than a fade. Arriving faster than leaving keeps her responsive without
+    // ever snapping. No objects are created here: the shape list is a module
+    // constant, so this loop allocates nothing per frame.
     const targets = this.faceTarget || {};
-    const channels = new Set([...Object.keys(this.face), ...Object.keys(targets)]);
-    for (const name of channels) {
+    const context = this.speaking ? 1.15 : this.state === 'thinking' ? 0.8 : 1;
+    for (let i = 0; i < MORPH_NAMES.length; i++) {
+      const name = MORPH_NAMES[i];
       const goal = targets[name] || 0;
       const current = this.face[name] || 0;
-      this.face[name] = approach(current, goal, goal > current ? 5.4 : 3.1, d);
+      if (!goal && current < 0.0005) {
+        if (current) this.face[name] = 0;
+        continue;
+      }
+      const layer = MORPH_RATE[name] || 5.4;
+      const k = clamp((goal > current ? layer : layer * 0.72) * context * d, 0, 1);
+      const eased = k * k * (3 - 2 * k);
+      this.face[name] = current + (goal - current) * eased;
     }
 
     this.#watchBoot();

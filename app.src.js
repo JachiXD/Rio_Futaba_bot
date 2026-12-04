@@ -6,7 +6,7 @@
 // Her speech is Japanese and her subtitles are English. The two travel together
 // as segments from her server, so nothing can be said without being read.
 
-import { Avatar } from './avatar.js?v=46';
+import { Avatar } from './avatar.js?v=47';
 import { Ears } from './ears.js?v=29';
 import { Memory } from './memory.js?v=30';
 import { buildMessages } from './brain.js?v=32';
