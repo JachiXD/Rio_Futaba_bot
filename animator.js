@@ -111,6 +111,21 @@ export class Animator {
     this.planDuration = Math.max(0.35, duration || 1);
   }
 
+  /**
+   * Where we are inside the current clip, in seconds, taken from the audio
+   * context when it is available. Counting frame deltas looked fine in a
+   * foreground tab, but a throttled or stalled frame made the mouth drift
+   * away from the voice; the audio playhead cannot drift.
+   */
+  #clauseTime(dt) {
+    const clock = this.av.clauseClock?.();
+    const duration = Math.max(0.3, this.planDuration || 1);
+    if (clock && Number.isFinite(clock.elapsed) && clock.elapsed >= 0 && clock.elapsed <= duration + 0.35) {
+      return clock.elapsed;
+    }
+    return this.planPos + dt;
+  }
+
   forceBlink() {
     this.blinkPhase = 0;
     this.blinkT = 0;
@@ -251,7 +266,7 @@ export class Animator {
     if (voiced) this.silence = 0;
     else this.silence += dt;
 
-    if (speaking) this.planPos += dt;
+    if (speaking) this.planPos = this.#clauseTime(dt);
 
     const targets = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
     const plan = av.plan || [];

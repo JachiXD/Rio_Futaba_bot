@@ -6,12 +6,12 @@
 // Her speech is Japanese and her subtitles are English. The two travel together
 // as segments from her server, so nothing can be said without being read.
 
-import { Avatar } from './avatar.js?v=47';
+import { Avatar } from './avatar.js?v=48';
 import { Ears } from './ears.js?v=29';
 import { Memory } from './memory.js?v=30';
 import { buildMessages } from './brain.js?v=32';
 import { GroqBrain } from './groq-brain.js?v=32';
-import { FishVoice } from './fish-voice.js?v=30';
+import { FishVoice } from './fish-voice.js?v=31';
 import { Persona, getJealousy, setJealousy, JEALOUSY_LABELS, jealousyIndex } from './persona.js?v=8';
 import { Emotion, EMOTION_LABELS } from './emotion.js?v=1';
 
@@ -134,6 +134,17 @@ addEventListener('online', () => {
 });
 
 const avatar = new Avatar(host);
+// The flag is already set, but applying it here too means a ?perf load and the
+// instance's own state can never disagree, whatever order boot code runs in.
+if (WANTS_PERF) avatar.setPerformance(true);
+
+// A lost GL context is recoverable on mobile; say so instead of freezing.
+avatar.onContextLost = () => {
+  setStatus('Her view lost the graphics context, so the browser is rebuilding it.');
+};
+avatar.onContextRestored = () => {
+  noteStatus('Her view is back.');
+};
 // One emotional state for the whole character: face, status panel and debugger
 // all read this object instead of each guessing from the last line of text.
 const emotion = new Emotion();
@@ -165,7 +176,11 @@ const fish = new FishVoice({
     speakingSince = performance.now();
     lastProgressAt = performance.now();
   },
-  onClause: (text, duration) => avatar.beginClause(text, duration),
+  onClause: (text, duration) => {
+    avatar.beginClause(text, duration);
+    // The viseme clock follows the audio playhead, not the frame counter.
+    avatar.clauseClock = () => fish.getTiming();
+  },
   onIdle: () => {},
   onStatus: (text) => {
     noteStatus(text);
@@ -197,7 +212,10 @@ const voice = {
     return fish.prepare();
   },
   unlock: () => fish.unlock(),
-  speak: (text, run) => fish.speak(text, run),
+  speak: (text, run, opts) => fish.speak(text, run, opts),
+  prefetch: (text, emotion) => fish.prefetch(text, emotion),
+  acknowledge: (opts) => fish.acknowledge(opts),
+  timing: () => fish.getTiming(),
   stop: () => fish.stop(),
   getLevel: () => fish.getLevel(),
   isAudible: () => fish.isAudible(),
@@ -211,7 +229,18 @@ const ears = new Ears({
   // English in, as always: she understands what you say, she just answers in
   // Japanese.
   lang: 'en-US',
-  onPartial: (heard) => showLine('You', heard),
+  onPartial: (heard) => {
+    // Hearing the person is itself an interruption: her voice stops before they
+    // finish their sentence instead of talking over them until the mic button
+    // is pressed again. Only the speech is stopped — the microphone session and
+    // the transcript must keep going.
+    if (state === 'speaking' || state === 'thinking') interruptSpeech();
+    // A quiet "うん" once the person is actually talking, not the instant the
+    // mic opens. It is throttled and routed around the analyser, so it never
+    // moves her mouth.
+    if (state === 'listening') voice.acknowledge?.();
+    showLine('You', heard);
+  },
   onFinal: (text) => handleUser(text),
   onListening: (listening) => {
     if (listening) {
@@ -240,6 +269,38 @@ let bootErrors = [];
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/* ── error reporting ──
+   Failures used to end in console.warn, which nobody sees on a phone. This
+   sends one short, de-duplicated note per distinct problem to the same Worker
+   that already serves her voice. No conversation text, no keys, no ids. */
+const REPORT_ENDPOINT = 'https://site-43c53528988b4cca8ce63dd3cac24b06.freebuff.page/api/report';
+const reportedErrors = new Set();
+
+function reportError(kind, err) {
+  try {
+    const message = String(err?.message || err || '').slice(0, 300);
+    const key = `${kind}:${message}`;
+    if (!message || reportedErrors.has(key) || reportedErrors.size > 20) return;
+    reportedErrors.add(key);
+    fetch(REPORT_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind,
+        message,
+        page: location.pathname,
+        ua: String(navigator.userAgent || '').slice(0, 180),
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* reporting must never break the page */
+  }
+}
+
+addEventListener('error', (event) => reportError('window', event.error || event.message));
+addEventListener('unhandledrejection', (event) => reportError('promise', event.reason));
 
 function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
@@ -516,18 +577,38 @@ bootRetryEl?.addEventListener('click', async () => {
 
 const clock = { last: performance.now() };
 let lastLowLevel = 0;
+
+// Background tabs keep the audio context alive but throttled; resuming it on
+// return is what stops the first sentence after a tab switch from being silent.
+document.addEventListener('visibilitychange', () => {
+  clock.last = performance.now();
+  avatar.paused = document.hidden;
+  if (!document.hidden) voice.unlock().catch(() => {});
+});
+// Leaving the page must not leave a clip playing on iOS, where audio survives
+// the navigation for a moment.
+addEventListener('pagehide', () => voice.stop());
 // Any sign of progress (a token, a clause, real audio) resets this clock, so a
 // stall can be told apart from a slow answer.
 let lastProgressAt = performance.now();
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, Math.max(0.001, (now - clock.last) / 1000));
+  // The measured gap, before it is clamped for the simulation: the quality
+  // governor has to see the real frame time, not the 50 ms ceiling.
+  const rawDt = Math.max(0.001, (now - clock.last) / 1000);
   clock.last = now;
 
+  // A hidden tab is paused outright: no simulation, no draw, no battery. The
+  // audio context keeps its own playhead, so nothing drifts while she waits.
+  if (document.hidden) return;
+
+  const dt = Math.min(0.05, rawDt);
   const level = voice.getLevel();
   avatar.update(dt, level);
   avatar.render();
+  // Real frame time decides whether the resolution should step down or up.
+  avatar.observeFrame(rawDt);
 
   // State must follow sound, not intent. If the next sentence is still being
   // synthesised, she is not speaking: she is thinking about the next words.
@@ -593,6 +674,10 @@ class SpeechBridge {
     const sentence = clean(text);
     if (!sentence || this.cancelled) return;
     this.queue.push(sentence);
+    // If she is already speaking, this sentence can be fetched now instead of
+    // when the current one ends; that is where the dead air between clauses
+    // used to be.
+    if (this.running) voice.prefetch(sentence, emotion.active());
     this.#pump();
   }
 
@@ -614,9 +699,13 @@ class SpeechBridge {
     try {
       while (this.queue.length && !this.cancelled) {
         const sentence = this.queue.shift();
+        const feeling = emotion.active();
+        // The next sentence is fetched while this one is playing, so the gap
+        // between them is hers, not the network's.
+        if (this.queue[0]) voice.prefetch(this.queue[0], feeling);
         // One failed sentence must not strand the queue or leave the UI waiting.
         try {
-          await voice.speak(sentence, this.run);
+          await voice.speak(sentence, this.run, { emotion: feeling });
         } catch (err) {
           console.warn('[voice] sentence failed', err);
         }
@@ -872,6 +961,7 @@ const inFrame = (() => {
 
 function handleEarError(err) {
   const kind = err?.kind;
+  if (kind && !['nothing', 'no-speech', 'partial', 'unclear'].includes(kind)) reportError('mic', kind);
   if (kind === 'unsupported') {
     toggleType(true);
     setStatus('This browser has no speech recognition — type to her instead.');
@@ -934,6 +1024,18 @@ async function startListening() {
   }
 }
 
+/** Stops her voice mid-sentence but leaves the microphone running. */
+function interruptSpeech() {
+  runToken++;
+  abortController?.abort();
+  abortController = null;
+  bridge?.cancel();
+  bridge = null;
+  voice.stop();
+  avatar.endSpeech();
+  setState('idle');
+}
+
 function stopEverything() {
   runToken++;
   abortController?.abort();
@@ -990,6 +1092,14 @@ addEventListener('pointerdown', async () => {
   lastActivityAt = performance.now();
   if (await unlockVoice()) resumeIntro();
 }, { once: true });
+// Safari can suspend the audio context again after a call or a long pause, not
+// only before the first gesture. Keep trying, quietly, until it is running.
+const retryUnlock = async () => {
+  if (!soundUnlocked) return;
+  if (voice.locked) await voice.unlock().catch(() => {});
+};
+addEventListener('pointerdown', retryUnlock, { passive: true });
+addEventListener('keydown', retryUnlock);
 // Any touch at all postpones her next unprompted remark.
 addEventListener('pointerdown', () => { lastActivityAt = performance.now(); }, { passive: true });
 addEventListener('keydown', () => { lastActivityAt = performance.now(); });

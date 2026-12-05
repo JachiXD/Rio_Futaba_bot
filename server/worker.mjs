@@ -7,8 +7,9 @@
  *
  *   POST /api/reply      { messages, stream }  -> { segments }, or SSE of
  *                                                 { ja, en } segments
- *   POST /api/speak      { text }              -> audio/mpeg
+ *   POST /api/speak      { text, emotion }     -> audio/mpeg
  *   POST /api/translate  { text, to }          -> { text }
+ *   POST /api/report     { kind, message, ... } -> 204, logged
  *   GET  /api/health                           -> what is configured (never keys)
  *
  * Her voice is Japanese, so every reply leaves here as paired segments: the
@@ -35,6 +36,33 @@ const FISH_DEFAULT_MODEL = 's2.1-pro-free';
 // rather than making whoever set them redo the work.
 const fishKey = (env) => env.FISH_API_KEY || env.FISH_AUDIO_API_KEY || '';
 const fishVoice = (env) => env.FISH_VOICE_ID || env.FISH_AUDIO_VOICE_ID || '';
+
+/* Speaking rate per feeling. Small values on purpose: Fish's speed control
+   changes pacing, not pitch, but a large jump still reads as a different
+   person. Volume is in dB, -20 to 20. */
+const PROSODY = {
+  neutral: { speed: 1 },
+  happy: { speed: 1.04 },
+  amused: { speed: 1.03 },
+  excited: { speed: 1.08, volume: 1 },
+  surprised: { speed: 1.06, volume: 1 },
+  curious: { speed: 1.02 },
+  annoyed: { speed: 1.05, volume: 1 },
+  jealous: { speed: 0.98, volume: 0.5 },
+  affectionate: { speed: 0.94, volume: -1 },
+  embarrassed: { speed: 0.92, volume: -2 },
+  shy: { speed: 0.93, volume: -1 },
+  sad: { speed: 0.9, volume: -3 },
+  disappointed: { speed: 0.92, volume: -2 },
+  thinking: { speed: 0.95 },
+};
+
+function prosodyFor(emotion) {
+  const found = PROSODY[String(emotion || '').toLowerCase()] || PROSODY.neutral;
+  const speed = Math.min(2, Math.max(0.5, Number(found.speed) || 1));
+  const volume = Math.min(20, Math.max(-20, Number(found.volume) || 0));
+  return { speed, volume };
+}
 
 const SEP = '|||';
 const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
@@ -387,6 +415,11 @@ export default {
         return await handleMemory(request, env, cors);
       }
 
+      if (url.pathname === '/api/report') {
+        if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405, cors);
+        return await handleReport(request, cors);
+      }
+
       return json({ error: 'not found' }, 404, cors);
     } catch (err) {
       console.error('[riko-api] unhandled', err && err.stack ? err.stack : err);
@@ -720,6 +753,9 @@ async function handleSpeak(request, env, cors) {
       chunk_length: Number(env.FISH_CHUNK_LENGTH) || 150,
       latency: env.FISH_LATENCY || 'balanced',
       normalize: true,
+      // The page sends the feeling she is wearing, so the voice does not sound
+      // cheerful while her face is sad. Unknown feelings fall back to neutral.
+      prosody: prosodyFor(body.emotion),
     }),
   });
 
@@ -744,6 +780,36 @@ async function handleSpeak(request, env, cors) {
   headers['Content-Length'] = upstream.headers.get('content-length') ?? '';
   if (!headers['Content-Length']) delete headers['Content-Length'];
   return new Response(upstream.body, { status: 200, headers });
+}
+
+/* ── client error reports ──
+   The page sends one short note when something fails where nobody can open
+   devtools. There is no conversation text here: only a kind, a message, the
+   page path and a user agent. Throttled per address so a broken build cannot
+   turn into a log flood. */
+
+const reportTimes = new Map();
+
+async function handleReport(request, cors) {
+  const body = await readJson(request);
+  if (!body) return json({ error: 'expected a JSON body' }, 400, cors);
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const now = Date.now();
+  const recent = (reportTimes.get(ip) || []).filter((t) => now - t < 60000);
+  if (recent.length >= 20) return json({ error: 'too many reports' }, 429, cors);
+  recent.push(now);
+  reportTimes.set(ip, recent);
+  if (reportTimes.size > 500) reportTimes.clear();
+  console.warn(
+    '[riko-api] client error',
+    JSON.stringify({
+      kind: String(body.kind || 'client').slice(0, 40),
+      message: String(body.message || '').slice(0, 300),
+      page: String(body.page || '').slice(0, 120),
+      ua: String(body.ua || '').slice(0, 180),
+    }),
+  );
+  return new Response(null, { status: 204, headers: cors });
 }
 
 /* ── helpers ── */

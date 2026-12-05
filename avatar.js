@@ -13,7 +13,7 @@ import { clamp, approach, emptyChannels } from './gestures.js?v=43';
 import { captureRig, emptyDeltas, measureArms, applyPose, applyLegs } from './rig.js?v=43';
 import { buildVisemePlan, readEmotion, advanceMood, applyFaceRig, MORPH_NAMES, MORPH_RATE, FACE, MOODS } from './face.js?v=46';
 import { playGesture, beginClause, endSpeech, buildChannels, applyChannels } from './motion.js?v=43';
-import { Animator } from './animator.js?v=43';
+import { Animator } from './animator.js?v=44';
 
 const STATES = ['idle', 'listening', 'thinking', 'speaking', 'greeting', 'excited', 'confused', 'error'];
 
@@ -37,6 +37,18 @@ export class Avatar {
     this.lookTarget = null;
     this.ready = false;
     this.greeted = false;
+
+    // Performance mode is decided before the avatar exists: app.src.js sets
+    // globalThis.__rioWantPerf while the module body runs, so the renderer can
+    // honour it the moment it is created. Keeping the flag on the instance too
+    // means setPerformance() and the quality governor agree on one value.
+    this.performance = globalThis.__rioWantPerf === true;
+    this.basePixelRatio = this.performance ? 1 : Math.min(globalThis.devicePixelRatio || 1, 1.5);
+    this.pixelRatio = this.basePixelRatio;
+    // Rolling frame-time window for the automatic quality governor.
+    this.quality = { acc: 0, n: 0, cooldown: 0, drops: 0, climbs: 0 };
+    this.contextLost = false;
+    this.paused = false;
 
     // The face is the model's full 66-shape rig, not just the five VRM emotion
     // presets. Morph-name weights are smoothed here so every mood is a
@@ -87,11 +99,12 @@ export class Avatar {
     // Transparent, so the painted shrine behind the canvas shows through; the
     // backdrop lives in index.html, not in a WebGL clear colour.
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(this.performance || globalThis.__rioWantPerf ? 1 : Math.min(devicePixelRatio, 1.5));
-    renderer.setSize(innerWidth, innerHeight);
     renderer.setClearColor(0x000000, 0);
-    this.host.appendChild(renderer.domElement);
     this.renderer = renderer;
+    this.#applyPixelRatio(this.pixelRatio);
+    renderer.setSize(innerWidth, innerHeight);
+    this.host.appendChild(renderer.domElement);
+    this.#wireCanvas(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.background = null;
@@ -126,6 +139,14 @@ export class Avatar {
     // #fixMouthShell. This runs once, on the loaded geometry, before the first
     // frame, and only touches the shell's own vertices.
     this.mouthShellFixed = this.#fixMouthShell(this.faceMesh);
+    // And this proves it held: the cavity's front rim is measured against the
+    // lip line across the smile/vowel grid at load time. If a future model or
+    // export ever pushes it through again, this reports a negative clearance
+    // instead of letting a black band appear mid-conversation.
+    this.mouthCheck = this.checkMouthClearance();
+    if (this.mouthCheck && this.mouthCheck.clearance < 0) {
+      console.warn('[avatar] mouth interior still crosses the lip line', this.mouthCheck);
+    }
 
     // Arms down. VRM 0.x models are mirrored on this axis.
     const arm = vrm.meta?.metaVersion === '0' ? -1.46 : 1.46;
@@ -172,12 +193,18 @@ export class Avatar {
     this.framing = this.framing || 'face';
     this.#placeCamera();
 
-    addEventListener('resize', () => {
+    const onResize = () => {
+      if (!this.camera || !this.renderer) return;
       this.camera.aspect = innerWidth / innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(innerWidth, innerHeight);
       this.#placeCamera();
-    });
+    };
+    addEventListener('resize', onResize);
+    // Mobile browsers change the usable height when the URL bar collapses or
+    // the keyboard opens, which fires visualViewport before window.resize.
+    globalThis.visualViewport?.addEventListener('resize', onResize);
+    addEventListener('orientationchange', () => setTimeout(onResize, 120));
   }
 
   /**
@@ -412,16 +439,154 @@ export class Avatar {
     }
   }
 
+  /** One place that resizes the drawing buffer, so nothing can drift. */
+  #applyPixelRatio(ratio) {
+    const value = clamp(Number(ratio) || 1, 0.6, 1.5);
+    this.pixelRatio = value;
+    try {
+      this.renderer?.setPixelRatio(value);
+    } catch (err) {
+      console.warn('[avatar] could not change the pixel ratio', err);
+    }
+    return value;
+  }
+
   /** Performance mode: the same character at fewer device pixels. */
   setPerformance(on) {
     this.performance = !!on;
     globalThis.__rioWantPerf = this.performance;
-    try {
-      this.renderer?.setPixelRatio(on ? 1 : Math.min(devicePixelRatio, 1.5));
-    } catch (err) {
-      console.warn('[avatar] performance mode unavailable', err);
-    }
+    this.basePixelRatio = on ? 1 : Math.min(globalThis.devicePixelRatio || 1, 1.5);
+    this.quality = { acc: 0, n: 0, cooldown: 0, drops: 0, climbs: 0 };
+    this.#applyPixelRatio(this.basePixelRatio);
     return this.performance;
+  }
+
+  /** Debug view of the render resolution, so performance mode is measurable. */
+  getQuality() {
+    return {
+      performance: !!this.performance,
+      pixelRatio: this.renderer?.getPixelRatio?.() ?? this.pixelRatio,
+      basePixelRatio: this.basePixelRatio,
+      drops: this.quality.drops,
+      climbs: this.quality.climbs,
+      contextLost: this.contextLost,
+      paused: this.paused,
+      mouthCheck: this.mouthCheck || null,
+    };
+  }
+
+  /**
+   * Automatic quality: if real frames are consistently slower than ~36 fps,
+   * lower the drawing-buffer resolution in small steps; if there is headroom
+   * again, climb back toward the display's ratio. Hysteresis (a cooldown after
+   * every change, and separate slow/fast thresholds) keeps it from oscillating
+   * on a machine that sits exactly on the boundary.
+   */
+  observeFrame(dt) {
+    if (!this.renderer || this.performance || this.contextLost || this.paused) return;
+    if (document.hidden) return;
+    const q = this.quality;
+    q.acc += dt;
+    q.n += 1;
+    if (q.acc < 1) return;
+    const avg = q.acc / q.n;
+    q.acc = 0;
+    q.n = 0;
+    if (q.cooldown > 0) {
+      q.cooldown -= 1;
+      return;
+    }
+    if (avg > 0.028 && this.pixelRatio > 0.76) {
+      this.#applyPixelRatio(this.pixelRatio - 0.2);
+      q.cooldown = 5;
+      q.drops += 1;
+    } else if (avg < 0.017 && this.pixelRatio < this.basePixelRatio - 0.01) {
+      this.#applyPixelRatio(Math.min(this.basePixelRatio, this.pixelRatio + 0.2));
+      q.cooldown = 9;
+      q.climbs += 1;
+    }
+  }
+
+  /**
+   * WebGL contexts are lost on mobile when the app is backgrounded or the GPU
+   * resets. Ignoring the event leaves a frozen canvas; preventing its default
+   * and waiting for the restore lets the browser rebuild the buffers.
+   */
+  #wireCanvas(canvas) {
+    if (!canvas) return;
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      this.contextLost = true;
+      console.warn('[avatar] WebGL context lost; waiting for the browser to restore it');
+      this.onContextLost?.();
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.#applyPixelRatio(this.pixelRatio);
+      this.renderer?.setSize(innerWidth, innerHeight);
+      console.info('[avatar] WebGL context restored');
+      this.onContextRestored?.();
+    });
+  }
+
+  /**
+   * Load-time regression check for the mouth fix. Deforms the cavity shell and
+   * the black lip line by hand for the smile/vowel combinations that caused the
+   * artefact and returns how far the lip line stays in front of the shell, in
+   * model units. Positive means the interior is seated behind the lips.
+   */
+  checkMouthClearance() {
+    const geometry = this.faceMesh?.geometry;
+    const index = geometry?.index?.array;
+    const attrs = geometry?.morphAttributes?.position;
+    // three keeps the name→index map on the mesh, not always on the geometry.
+    const dict = this.faceMesh?.morphTargetDictionary || geometry?.morphTargetDictionary;
+    const materials = Array.isArray(this.faceMesh?.material) ? this.faceMesh.material : [this.faceMesh?.material];
+    if (!index || !attrs?.length || !dict || !geometry.groups) return null;
+    const groupFor = (name) => {
+      const group = geometry.groups.find((g) => materials[g.materialIndex]?.name === name);
+      if (!group) return null;
+      const set = new Set();
+      for (let i = group.start; i < group.start + group.count; i++) set.add(index[i]);
+      return [...set];
+    };
+    const shell = groupFor('a2_kounai');
+    const lip = groupFor('a3_kuti_line');
+    if (!shell?.length || !lip?.length) return null;
+    const pos = geometry.attributes.position.array;
+    const shape = (name) => {
+      const slot = dict[name];
+      return slot === undefined ? null : attrs[slot]?.array;
+    };
+    const smile = shape('笑顔');
+    const aa = shape('あ');
+    const combos = [[0, 0], [0.95, 0], [0, 1], [0.6, 0.6], [0.95, 1]];
+    let worst = Infinity;
+    let worstCombo = null;
+    const front = (vertices, weights) => {
+      let z = -Infinity;
+      for (const v of vertices) {
+        let value = pos[v * 3 + 2];
+        for (const [array, weight] of weights) if (array) value += array[v * 3 + 2] * weight;
+        if (value > z) z = value;
+      }
+      return z;
+    };
+    for (const [sm, vowel] of combos) {
+      const weights = [[smile, sm], [aa, vowel]];
+      const clearance = front(lip, weights) - front(shell, weights);
+      if (clearance < worst) {
+        worst = clearance;
+        worstCombo = { smile: sm, aa: vowel };
+      }
+    }
+    return {
+      clearance: +worst.toFixed(4),
+      combo: worstCombo,
+      shellVertices: shell.length,
+      lipVertices: lip.length,
+      fixed: this.mouthShellFixed || 0,
+    };
   }
 
   setState(next) {
@@ -506,7 +671,8 @@ export class Avatar {
     return playGesture(this, name, strength);
   }
 
-  beginClause(text, duration) {
+  beginClause(text, duration, clock = null) {
+    if (clock) this.clauseClock = clock;
     beginClause(this, text, duration);
     this.animator?.beginClause(text, duration);
   }
@@ -603,7 +769,8 @@ export class Avatar {
   }
 
   render() {
-    this.renderer?.render(this.scene, this.camera);
+    if (!this.renderer || this.contextLost) return;
+    this.renderer.render(this.scene, this.camera);
   }
 
   // Eye contact is the loudest thing on a face at this distance, so she holds
@@ -639,6 +806,8 @@ export class Avatar {
       targets: this.lastTargets || null,
       planLength: this.plan.length,
       progress: this.planProgress,
+      // The audio playhead the visemes are following, when a clip is playing.
+      timing: this.clauseClock?.() || null,
       indexSample: this.plan.slice(0, 24).map((p) => p.v || '.').join(''),
     };
   }
